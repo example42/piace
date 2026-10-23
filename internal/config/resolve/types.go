@@ -114,6 +114,10 @@ type Services struct {
 type Config struct {
 	Targets  []Target
 	Services Services
+	// JUnit is the target file's run-level junit section.
+	JUnit config.JUnitConfig
+	// FileContent is the target file's run-level file_content section.
+	FileContent config.FileContentConfig
 	// Required names the endpoints this command needs, given what its
 	// targets select. Only these were validated, only these are populated
 	// in Services, and only these should have clients built for them.

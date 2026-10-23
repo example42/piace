@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/example42/piace/internal/config"
 )
 
 const validTargetsYAML = `
@@ -109,5 +111,67 @@ func TestLoad_MissingFileIsError(t *testing.T) {
 	_, err := Load(CommandCompare, filepath.Join(dir, "does-not-exist.yaml"), servicesPath, Overrides{})
 	if err == nil {
 		t.Fatal("expected error for missing target file, got nil")
+	}
+}
+
+func TestLoad_JUnitSection(t *testing.T) {
+	dir := t.TempDir()
+	servicesPath := writeTempFile(t, dir, "services.yaml", validServicesYAML)
+
+	plain := writeTempFile(t, dir, "plain.yaml", validTargetsYAML)
+	cfg, err := Load(CommandCompare, plain, servicesPath, Overrides{})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.JUnit != (config.JUnitConfig{}) {
+		t.Errorf("JUnit = %+v, want the zero value when the section is absent", cfg.JUnit)
+	}
+
+	section := "junit:\n  details_as_error: true\n  impact_estimate: true\n  change_assessment: true\n"
+	withSection := writeTempFile(t, dir, "junit.yaml", section+validTargetsYAML)
+	cfg, err = Load(CommandCompare, withSection, servicesPath, Overrides{})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := config.JUnitConfig{DetailsAsError: true, ImpactEstimate: true, ChangeAssessment: true}
+	if cfg.JUnit != want {
+		t.Errorf("JUnit = %+v, want %+v", cfg.JUnit, want)
+	}
+	got, err := LoadJUnitConfig(withSection)
+	if err != nil || got != want {
+		t.Errorf("LoadJUnitConfig = %+v, %v", got, err)
+	}
+
+	typo := writeTempFile(t, dir, "typo.yaml", "junit:\n  details_as_eror: true\n"+validTargetsYAML)
+	if _, err := LoadJUnitConfig(typo); err == nil {
+		t.Error("an unknown junit key was accepted")
+	}
+}
+
+func TestLoad_FileContentSection(t *testing.T) {
+	dir := t.TempDir()
+	servicesPath := writeTempFile(t, dir, "services.yaml", validServicesYAML)
+
+	plain := writeTempFile(t, dir, "plain.yaml", validTargetsYAML)
+	cfg, err := Load(CommandCompare, plain, servicesPath, Overrides{})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.FileContent.SuppressSourceWarnings {
+		t.Error("source warnings suppressed without the section")
+	}
+
+	on := writeTempFile(t, dir, "on.yaml", "file_content:\n  suppress_source_warnings: true\n"+validTargetsYAML)
+	cfg, err = Load(CommandCompare, on, servicesPath, Overrides{})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.FileContent.SuppressSourceWarnings {
+		t.Error("suppress_source_warnings not loaded")
+	}
+
+	typo := writeTempFile(t, dir, "typo.yaml", "file_content:\n  suppress_source_warning: true\n"+validTargetsYAML)
+	if _, err := Load(CommandCompare, typo, servicesPath, Overrides{}); err == nil {
+		t.Error("an unknown file_content key was accepted")
 	}
 }

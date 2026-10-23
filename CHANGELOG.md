@@ -4,6 +4,34 @@ All notable changes to PIACE are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.7.0] - 2026-10-23
+
+### Added
+
+- A top-level `file_content:` section in the targets file. Its
+  `suppress_source_warnings: true` silences expected `verify_content`
+  warnings for source-backed files with unavailable byte evidence across all
+  report formats, preserving comparison evidence, source-reference
+  differences, and operational errors. Defaults to false.
+
+- A top-level `junit:` section in the targets file controls the JUnit report.
+  `details_as_error` also writes each passing case's evidence as the message
+  of an `<error>` element, because Azure Pipelines does not display
+  `<system-out>` in the Tests tab; it then shows those cases as errored.
+  `impact_estimate` adds a `piace.impact` case with the run-level impact
+  estimates. `change_assessment` adds a `piace.assessment` case. All default
+  to false, which is the previous report.
+- `piace explain --junit-out PATH --targets TARGETS.yaml` writes the JUnit
+  report with the change assessment. `--targets` is read for its `junit:`
+  section only, and the two flags must be given together.
+
+### Removed
+
+- `piace compare --suppress-source-content-warnings`, introduced in 0.6.0,
+  is replaced by `file_content.suppress_source_warnings` in the targets file.
+
 ## [0.6.0] - 2026-10-08
 
 ### Added
@@ -457,6 +485,7 @@ than what changed.
 The last two are recorded as skipped tests carrying their confirmation
 procedures in `cmd/piace/acceptance_assumptions_test.go`.
 
+[0.7.0]: https://github.com/example42/piace/releases/tag/v0.7.0
 [0.6.0]: https://github.com/example42/piace/releases/tag/v0.6.0
 [0.5.0]: https://github.com/example42/piace/releases/tag/v0.5.0
 [0.4.0]: https://github.com/example42/piace/releases/tag/v0.4.0

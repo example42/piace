@@ -32,6 +32,7 @@ import (
 	"github.com/example42/piace/internal/capture"
 	"github.com/example42/piace/internal/compare"
 	"github.com/example42/piace/internal/compiler"
+	"github.com/example42/piace/internal/config"
 	"github.com/example42/piace/internal/config/resolve"
 	"github.com/example42/piace/internal/exitcode"
 	"github.com/example42/piace/internal/filecontent"
@@ -110,12 +111,13 @@ func usage() string {
 	return `piace compare --targets TARGETS.yaml --services SERVICES.yaml \
   [--candidate-environment ENVIRONMENT] \
   [--text-out PATH] [--json-out PATH] [--html-out PATH] [--junit-out PATH]
-  [--impact-nodes] [--suppress-source-content-warnings]
+  [--impact-nodes]
 piace capture facts --targets TARGETS.yaml --services SERVICES.yaml
 piace capture catalog --targets TARGETS.yaml --services SERVICES.yaml \
   --environment ENVIRONMENT
 piace explain --json-in REPORT.json --services SERVICES.yaml \
-  [--ai-out PATH] [--html-out PATH] [--change CHANGE.yaml] \
+  [--ai-out PATH] [--html-out PATH] [--junit-out PATH --targets TARGETS.yaml] \
+  [--change CHANGE.yaml] \
   [--fail-on-inference-error] [--debug] [--debug-dump-dir DIR]
 piace change-context (--base-ref REF | --base-ref-env VAR) \
   [--head-ref REF | --head-ref-env VAR] \
@@ -153,6 +155,10 @@ no inference service.
   --ai-out PATH          path to write the change assessment artifact
   --html-out PATH        path to write the report re-rendered with the
                          assessment below the deterministic outcome
+  --junit-out PATH       path to write the JUnit report; the assessment
+                         case appears when the targets file's junit
+                         section sets change_assessment (needs --targets)
+  --targets PATH         targets file, read for its junit section only
   --fail-on-inference-error
                          exit 30 when the assessment could not be
                          produced; without it a failed assessment is
@@ -206,12 +212,11 @@ type compareFlags struct {
 	// file before resolution: it is configuration, not display policy,
 	// and the report's provenance must record what was actually
 	// compiled. See resolve.Overrides.
-	candidateEnvironment          string
-	textOut                       string
-	jsonOut                       string
-	htmlOut                       string
-	junitOut                      string
-	suppressSourceContentWarnings bool
+	candidateEnvironment string
+	textOut              string
+	jsonOut              string
+	htmlOut              string
+	junitOut             string
 	// impactNodes is display policy for the text report only; it never
 	// reaches resolve.Config, because what PIACE queries and what PIACE
 	// prints are separate concerns and an estimate's certname sample is
@@ -232,7 +237,6 @@ func runCompare(args []string, stdout, stderr *os.File) exitcode.Code {
 	fs.StringVar(&f.htmlOut, "html-out", "", "path to write the static HTML report")
 	fs.StringVar(&f.junitOut, "junit-out", "", "path to write the JUnit XML report")
 	fs.BoolVar(&f.impactNodes, "impact-nodes", false, "list every certname an impact estimate returned instead of a capped sample (text report only)")
-	fs.BoolVar(&f.suppressSourceContentWarnings, "suppress-source-content-warnings", false, "silence verify_content warnings for source-backed files with unavailable byte evidence (all report formats)")
 	f.debug.register(fs)
 	if err := fs.Parse(args); err != nil {
 		return exitcode.OperationalError
@@ -275,10 +279,10 @@ func runCompare(args []string, stdout, stderr *os.File) exitcode.Code {
 		return exitcode.OperationalError
 	}
 
-	workflow.ContentOptions = filecontent.Options{SuppressSourceContentWarnings: f.suppressSourceContentWarnings}
+	workflow.ContentOptions = filecontent.Options{SuppressSourceContentWarnings: cfg.FileContent.SuppressSourceWarnings}
 	result := workflow.Run(context.Background(), cfg)
 
-	if err := writeReports(f, result, stdout); err != nil {
+	if err := writeReports(f, result, cfg.JUnit, stdout); err != nil {
 		// A report the operator asked for and did not get must not be papered
 		// over by the comparison's own outcome, however clean: the artifacts are
 		// part of the requested work, so a write failure is an operational
@@ -384,6 +388,11 @@ func newCompareWorkflow(cfg resolve.Config, debugOpts []transport.Option) (*comp
 	return w, nil
 }
 
+// junitOptions maps the targets file's junit section to the report option.
+func junitOptions(c config.JUnitConfig) report.JUnitOptions {
+	return report.JUnitOptions{DetailsAsError: c.DetailsAsError, ImpactCase: c.ImpactEstimate, AssessmentCase: c.ChangeAssessment}
+}
+
 // writeReports emits the requested artifacts. Text goes to stdout when
 // --text-out is omitted; JSON, HTML, and JUnit are written only when explicitly
 // requested.
@@ -401,7 +410,7 @@ func newCompareWorkflow(cfg resolve.Config, debugOpts []transport.Option) (*comp
 // is a review artifact meant to be read by CI and by humans, and it
 // contains no credentials, private material, managed content bytes, or
 // unredacted sensitive values by construction.
-func writeReports(f compareFlags, result model.Result, stdout *os.File) error {
+func writeReports(f compareFlags, result model.Result, junit config.JUnitConfig, stdout *os.File) error {
 	// Display policy applies to the text report alone. report.JSON takes no
 	// options by design: it is the complete machine-readable record, and a
 	// flag that changed what it contained would make one run's artifact
@@ -431,7 +440,7 @@ func writeReports(f compareFlags, result model.Result, stdout *os.File) error {
 		pending = append(pending, pendingArtifact{role: "HTML report", path: f.htmlOut, data: data})
 	}
 	if f.junitOut != "" {
-		data, err := report.JUnit(result)
+		data, err := report.JUnit(result, nil, junitOptions(junit))
 		if err != nil {
 			return err
 		}
@@ -738,6 +747,10 @@ type explainFlags struct {
 	change   string
 	aiOut    string
 	htmlOut  string
+	junitOut string
+	// targets is read for its junit section only; explain resolves no
+	// target.
+	targets string
 	// failOnInferenceError turns a failed assessment into exit 30. It is
 	// off by default and documented as a deliberate loosening in the
 	// other direction: a change assessment is advisory, so a CI job that
@@ -768,6 +781,8 @@ func runExplain(args []string, stdout, stderr *os.File) exitcode.Code {
 	fs.StringVar(&f.change, "change", "", "path to a change context file describing the repository change under test")
 	fs.StringVar(&f.aiOut, "ai-out", "", "path to write the change assessment artifact")
 	fs.StringVar(&f.htmlOut, "html-out", "", "path to write the report re-rendered with the assessment")
+	fs.StringVar(&f.junitOut, "junit-out", "", "path to write the JUnit XML report re-rendered with the assessment (requires --targets)")
+	fs.StringVar(&f.targets, "targets", "", "path to the targets YAML file, read for its junit section only (requires --junit-out)")
 	fs.BoolVar(&f.failOnInferenceError, "fail-on-inference-error", false, "exit 30 when the change assessment could not be produced")
 	f.debug.register(fs)
 	if err := fs.Parse(args); err != nil {
@@ -780,17 +795,25 @@ func runExplain(args []string, stdout, stderr *os.File) exitcode.Code {
 	// An explain run with no output flag would contact an inference
 	// service, disclose a comparison to it, and discard the answer. It is
 	// a usage error rather than a no-op for that reason.
-	if f.aiOut == "" && f.htmlOut == "" {
-		fmt.Fprintln(stderr, "piace explain: at least one of --ai-out and --html-out is required")
+	if f.aiOut == "" && f.htmlOut == "" && f.junitOut == "" {
+		fmt.Fprintln(stderr, "piace explain: at least one of --ai-out, --html-out and --junit-out is required")
+		return exitcode.OperationalError
+	}
+	// The junit section lives in the targets file, and without it every
+	// option is off, so a JUnit report would silently omit the assessment.
+	if (f.junitOut == "") != (f.targets == "") {
+		fmt.Fprintln(stderr, "piace explain: --junit-out and --targets must be given together")
 		return exitcode.OperationalError
 	}
 
 	if err := artifact.ValidateDestinations([]artifact.File{
 		{Role: "--json-in", Path: f.jsonIn},
 		{Role: "--services", Path: f.services},
+		{Role: "--targets", Path: f.targets},
 	}, []artifact.File{
 		{Role: "--ai-out", Path: f.aiOut},
 		{Role: "--html-out", Path: f.htmlOut},
+		{Role: "--junit-out", Path: f.junitOut},
 	}); err != nil {
 		fmt.Fprintf(stderr, "piace explain: %s\n", err)
 		return exitcode.OperationalError
@@ -856,7 +879,15 @@ func runExplain(args []string, stdout, stderr *os.File) exitcode.Code {
 	// and a report that does not would be two accounts of the same run.
 	assessment.Diagnostics = diagnostics
 
-	if err := writeAssessment(f, result, assessment); err != nil {
+	var junit config.JUnitConfig
+	if f.targets != "" {
+		if junit, err = resolve.LoadJUnitConfig(f.targets); err != nil {
+			fmt.Fprintf(stderr, "piace explain: %s\n", err)
+			return exitcode.OperationalError
+		}
+	}
+
+	if err := writeAssessment(f, result, assessment, junit); err != nil {
 		fmt.Fprintf(stderr, "piace explain: %s\n", err)
 		return exitcode.OperationalError
 	}
@@ -902,7 +933,7 @@ func readResultDocument(path string) ([]byte, error) {
 // writeAssessment writes the artifacts `explain` was asked for, 0644 for
 // the same reason a report is: a change assessment carries no credential
 // and no managed content, and CI has to be able to publish it.
-func writeAssessment(f explainFlags, result model.Result, a assess.Assessment) error {
+func writeAssessment(f explainFlags, result model.Result, a assess.Assessment, junit config.JUnitConfig) error {
 	var pending []pendingArtifact
 	if f.aiOut != "" {
 		data, err := assess.JSON(a)
@@ -917,6 +948,13 @@ func writeAssessment(f explainFlags, result model.Result, a assess.Assessment) e
 			return err
 		}
 		pending = append(pending, pendingArtifact{role: "HTML report", path: f.htmlOut, data: data})
+	}
+	if f.junitOut != "" {
+		data, err := report.JUnit(result, &a, junitOptions(junit))
+		if err != nil {
+			return err
+		}
+		pending = append(pending, pendingArtifact{role: "JUnit report", path: f.junitOut, data: data})
 	}
 	return publish(pending)
 }

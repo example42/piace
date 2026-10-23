@@ -14,6 +14,24 @@
 
 version: 1
 
+# Optional, run-level JUnit report policy (`compare --junit-out`,
+# `explain --junit-out --targets`). All keys default to false. See
+# docs/ci.md#showing-evidence-in-azure-pipelines before enabling
+# details_as_error: Azure then shows cases with differences as failed.
+#
+# junit:
+#   details_as_error: true
+#   impact_estimate: true
+#   change_assessment: true
+
+# Optional, run-level File content policy. Default false. When true,
+# verify_content warnings for File resources with a `source` whose bytes
+# cannot be compared are omitted from every report format; evidence,
+# source-reference differences and errors are unchanged.
+#
+# file_content:
+#   suppress_source_warnings: true
+
 defaults:
   candidate:
     # The environment CI deployed for this change. In a pipeline, pass

@@ -18,7 +18,40 @@ const TargetFileVersion = 1
 type TargetFile struct {
 	Version  int      `json:"version" yaml:"version"`
 	Defaults Defaults `json:"defaults" yaml:"defaults"`
-	Targets  []Target `json:"targets" yaml:"targets"`
+	// JUnit is run-level report policy, not a per-target setting, so it
+	// sits beside defaults rather than inside it.
+	JUnit JUnitConfig `json:"junit,omitempty" yaml:"junit,omitempty"`
+	// FileContent is run-level File content policy; like JUnit it applies
+	// to the whole run, not to a target.
+	FileContent FileContentConfig `json:"file_content,omitempty" yaml:"file_content,omitempty"`
+	Targets     []Target          `json:"targets" yaml:"targets"`
+}
+
+// FileContentConfig selects how File content notices are reported. Every
+// key defaults to false, which is the default report.
+type FileContentConfig struct {
+	// SuppressSourceWarnings silences the verify_content warnings for File
+	// resources with a `source` parameter whose bytes cannot be compared
+	// (historical digests missing, recursive or directory sources, sources
+	// the compiler cannot serve). It applies to every report format and
+	// leaves comparison evidence, source-reference differences, errors and
+	// warnings for resources without a source untouched.
+	SuppressSourceWarnings bool `json:"suppress_source_warnings,omitempty" yaml:"suppress_source_warnings,omitempty"`
+}
+
+// JUnitConfig selects what the JUnit report (`compare --junit-out`,
+// `explain --junit-out`) carries beyond its default. Every key defaults to
+// false, which is the default report.
+type JUnitConfig struct {
+	// DetailsAsError writes each case's evidence as an error element's
+	// message as well, for consumers such as Azure Pipelines that do not
+	// display system-out. They then show cases with differences as errored.
+	DetailsAsError bool `json:"details_as_error,omitempty" yaml:"details_as_error,omitempty"`
+	// ImpactEstimate adds a case holding the impact estimates.
+	ImpactEstimate bool `json:"impact_estimate,omitempty" yaml:"impact_estimate,omitempty"`
+	// ChangeAssessment adds a case holding the change assessment. Only
+	// `explain` has one.
+	ChangeAssessment bool `json:"change_assessment,omitempty" yaml:"change_assessment,omitempty"`
 }
 
 // Defaults holds the global defaults merged into every target before

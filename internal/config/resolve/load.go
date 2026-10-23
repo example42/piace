@@ -39,6 +39,28 @@ func LoadTargetFile(path string, cmd Command, ov Overrides) ([]Target, error) {
 	return ResolveTargets(ov.apply(tf), dir, cmd)
 }
 
+// LoadJUnitConfig decodes a `--targets` YAML file strictly and returns only
+// its run-level junit section. It validates nothing else, so `explain`, which
+// has no use for the targets, does not need them to resolve.
+func LoadJUnitConfig(path string) (config.JUnitConfig, error) {
+	tf, err := decodeTargetFilePath(path)
+	if err != nil {
+		return config.JUnitConfig{}, err
+	}
+	return tf.JUnit, nil
+}
+
+// decodeTargetFilePath strictly decodes the target file at path without
+// resolving or validating it.
+func decodeTargetFilePath(path string) (config.TargetFile, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return config.TargetFile{}, fmt.Errorf("opening target file: %w", err)
+	}
+	defer f.Close()
+	return decodeTargetFile(f)
+}
+
 // LoadServicesFile decodes and fully resolves the sections of a
 // `--services` YAML file that need names in. A section outside need is
 // neither required nor validated and comes back zero. Relative TLS paths
@@ -94,10 +116,16 @@ func Load(cmd Command, targetsPath, servicesPath string, ov Overrides) (Config, 
 	services, servicesErr := LoadServicesFile(servicesPath, need)
 	appendErr(&c, servicesErr)
 
+	var runSections config.TargetFile
+	if targetsErr == nil {
+		runSections, _ = decodeTargetFilePath(targetsPath)
+	}
+
 	if c.hasErrors() {
 		return Config{}, c.result()
 	}
-	return Config{Targets: targets, Services: services, Required: need}, nil
+	return Config{Targets: targets, Services: services, Required: need,
+		JUnit: runSections.JUnit, FileContent: runSections.FileContent}, nil
 }
 
 // serviceSetFor decodes the target file a second time, without

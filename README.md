@@ -88,7 +88,7 @@ is that shape.
 piace compare --targets TARGETS.yaml --services SERVICES.yaml \
   [--candidate-environment ENVIRONMENT] \
   [--text-out PATH] [--json-out PATH] [--html-out PATH] [--junit-out PATH]
-  [--impact-nodes] [--suppress-source-content-warnings]
+  [--impact-nodes]
 
 piace capture facts   --targets TARGETS.yaml --services SERVICES.yaml [--replace]
 
@@ -96,8 +96,8 @@ piace capture catalog --targets TARGETS.yaml --services SERVICES.yaml \
   --environment ENVIRONMENT [--replace]
 
 piace explain --json-in REPORT.json --services SERVICES.yaml \
-  [--ai-out PATH] [--html-out PATH] [--change CHANGE.yaml] \
-  [--fail-on-inference-error]
+  [--ai-out PATH] [--html-out PATH] [--junit-out PATH --targets TARGETS.yaml] \
+  [--change CHANGE.yaml] [--fail-on-inference-error]
 
 piace change-context (--base-ref REF | --base-ref-env VAR) \
   [--head-ref REF | --head-ref-env VAR] \
@@ -107,15 +107,14 @@ piace change-context (--base-ref REF | --base-ref-env VAR) \
 
 | Flag | Command | Meaning |
 | --- | --- | --- |
-| `--targets` | compare, capture | Target and policy file (required) |
+| `--targets` | compare, capture, explain | Target and policy file (required; for explain, only with `--junit-out`, read for its `junit:` section) |
 | `--services` | compare, capture, explain | Endpoint, TLS and inference file (required) |
 | `--candidate-environment` | compare | Compile every target's candidate catalog from this environment, overriding `candidate.environment` in the target file |
 | `--text-out` | compare | Text report path; default stdout |
 | `--json-out` | compare | Versioned, canonically encoded JSON report |
 | `--html-out` | compare, explain | Self-contained static HTML report |
-| `--junit-out` | compare | JUnit XML with one test case per target and a separate case for run diagnostics |
+| `--junit-out` | compare, explain | JUnit XML with one test case per target and a separate case for run diagnostics; explain adds the change assessment (needs `--targets`) |
 | `--impact-nodes` | compare | Name every certname an impact estimate returned, not a capped sample (text report only) |
-| `--suppress-source-content-warnings` | compare | Silence `verify_content` warnings for source-backed files with unavailable byte evidence in every report format |
 | `--environment` | capture catalog | Environment to compile the snapshot from (required) |
 | `--replace` | capture | Overwrite an existing snapshot |
 | `--json-in` | explain | Stored result document; `-` reads stdin (required) |
@@ -164,9 +163,12 @@ outcomes. Text and JUnit summarize evidence; JSON and HTML are complete.
   labelled impact estimates with all returned certnames. Aggregate edge groups,
   impact PQL, and request options are omitted. Exit codes are unchanged.
   Errors before the comparison starts, such as invalid configuration, do not
-  produce a report. See [CI integration](docs/ci.md#junit-test-results).
+  produce a report. The targets file's optional `junit:` section adds the
+  impact estimate and change assessment as cases and can surface evidence as
+  `<error>` messages for consumers that hide `<system-out>`. See
+  [CI integration](docs/ci.md#junit-test-results).
 
-`--suppress-source-content-warnings` silences expected `verify_content`
+The targets file option `file_content.suppress_source_warnings: true` silences expected `verify_content`
 notices for File resources with a `source` parameter when historical digests
 are missing, sources are recursive or directories, or source bytes cannot be
 served by the compiler (for example, a local path). It applies to all four

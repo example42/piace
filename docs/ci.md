@@ -158,6 +158,61 @@ run-level diagnostics exist, so an impact-query error remains visible even
 when all target cases pass. Warnings alone pass. Configuration errors before
 the comparison starts do not produce an XML report.
 
+#### Showing evidence in Azure Pipelines
+
+`PublishTestResults@2` has no setting that displays `<system-out>`: the Tests
+tab shows the message and body of `<failure>` and `<error>` elements only, so
+a target with allowed differences appears as a bare pass. Make PIACE write the
+evidence where Azure reads it, in the targets file:
+
+```yaml
+junit:
+  details_as_error: true     # evidence also in <error message="...">
+  impact_estimate: true      # adds a piace.impact case
+  change_assessment: true    # adds a piace.assessment case (explain only)
+```
+
+All three default to false, which is the report described above. With
+`details_as_error`, every target with differences, and the impact and
+assessment cases, carry an `<error>` whose `type` is the PIACE outcome and
+whose `message` is the evidence. Failing and erroring targets put the evidence
+in `message` as well. Clean targets have nothing to show and are unchanged.
+
+Azure derives each result from the presence of `<error>`, not from the suite
+counters, so **cases with differences, and the impact and assessment cases,
+show as failed in the Tests tab**. The XML's `errors` counters still state the
+real outcomes. Do not set `failTaskOnFailedTests: true` unless that is what
+you want; PIACE's exit code is what gates the job.
+
+```yaml
+- bash: |
+    piace compare --targets ci/piace/targets.yaml \
+      --services ci/piace/services.yaml \
+      --json-out report/report.json --junit-out report/report.xml
+  displayName: piace compare
+- task: PublishTestResults@2
+  condition: always()
+  inputs:
+    testResultsFormat: JUnit
+    testResultsFiles: report/report.xml
+    testRunTitle: PIACE impact assessment
+    failTaskOnFailedTests: false
+```
+
+The impact estimate is run-level (it is keyed by resource, not by target), so
+it is one case rather than a section in every target. The change assessment
+exists only after `piace explain`, which writes its own JUnit file with the
+section's `--targets`:
+
+```sh
+piace explain --json-in report/report.json --services ci/piace/services.yaml \
+  --targets ci/piace/targets.yaml --junit-out assessment/report.xml \
+  --ai-out assessment/assessment.json
+```
+
+Azure may truncate very long messages; check a large diff in your own
+pipeline.
+
 ### Why nothing is rendered
 
 Every relative path in a config file resolves against the directory of the

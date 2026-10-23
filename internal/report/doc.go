@@ -74,7 +74,11 @@
 //     and compilation or operational failures are errors. Case output uses
 //     the text helpers and adds edge changes. Suite output summarizes the
 //     run, aggregate resource changes, and labelled impact estimates with
-//     all returned certnames, omitting PQL and request options.
+//     all returned certnames, omitting PQL and request options. JUnitOptions
+//     (from the targets file's junit section) can additionally repeat each
+//     passing case's evidence as an error message, for consumers that hide
+//     system-out, and add one case each for the impact estimates and the
+//     change assessment; the zero value is the report described above.
 //   - Text omits detail because a CI log is a linear
 //     read with no way to skip a section and no way to expand one. It
 //     drops edge changes (a run's edge differences routinely outnumber

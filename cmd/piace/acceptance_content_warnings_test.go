@@ -10,6 +10,8 @@ import (
 	"github.com/example42/piace/internal/model"
 )
 
+const suppressSourceWarnings = "file_content:\n  suppress_source_warnings: true\n"
+
 func TestAcceptance_SuppressSourceContentWarnings(t *testing.T) {
 	h := newHarness(t)
 	baseline := []resourceSpec{
@@ -23,9 +25,11 @@ func TestAcceptance_SuppressSourceContentWarnings(t *testing.T) {
 	h.seedTarget("web-01.example.test", baseline, candidate, nil)
 	h.compiler.fileContent["modules/app/same"] = "same bytes"
 	h.compiler.fileContent["modules/app/new"] = "new bytes"
-	h.writeConfigs(t, targetsYAML(defaultDefaults, target("web-01.example.test")))
+	targets := targetsYAML(defaultDefaults, target("web-01.example.test"))
+	h.writeConfigs(t, targets)
 	before := h.compare(t)
-	after := h.compare(t, "--suppress-source-content-warnings")
+	h.writeConfigs(t, suppressSourceWarnings+targets)
+	after := h.compare(t)
 	if before.code != exitcode.Success || after.code != before.code {
 		t.Fatalf("exits = %d/%d, stderr: %s / %s", before.code, after.code, before.stderr, after.stderr)
 	}
@@ -62,8 +66,8 @@ func TestAcceptance_SuppressSourceWarningsPreservesErrors(t *testing.T) {
 	h := newHarness(t)
 	resources := []resourceSpec{{Type: "File", Title: "/missing", Parameters: map[string]any{"source": "puppet:///modules/app/missing"}}}
 	h.seedTarget("web-01.example.test", resources, resources, nil)
-	h.writeConfigs(t, targetsYAML(defaultDefaults, target("web-01.example.test")))
-	got := h.compare(t, "--suppress-source-content-warnings")
+	h.writeConfigs(t, suppressSourceWarnings+targetsYAML(defaultDefaults, target("web-01.example.test")))
+	got := h.compare(t)
 	if got.code != exitcode.OperationalError {
 		t.Fatalf("retrieval failure was silenced: exit %d, stderr: %s", got.code, got.stderr)
 	}

@@ -75,3 +75,43 @@ func TestAcceptance_JUnitWriteFailure(t *testing.T) {
 		t.Fatalf("exit = %d, stdout: %s, stderr: %s", got.code, got.stdout, got.stderr)
 	}
 }
+
+// The junit section of the targets file changes compare's JUnit report, and
+// explain re-renders it with the assessment. The flags are paired because
+// the section lives in the targets file.
+func TestAcceptance_JUnitConfigSection(t *testing.T) {
+	h := newHarness(t)
+	h.writeConfigs(t, "junit:\n  details_as_error: true\n  change_assessment: true\n"+
+		targetsYAML(defaultDefaults, target("web-01.example.test")))
+	h.seedTarget("web-01.example.test", baseResources(), []resourceSpec{
+		{Type: "Notify", Title: "hello", Parameters: map[string]any{"message": "hi"}},
+		{Type: "Service", Title: "nginx", Parameters: map[string]any{"ensure": "stopped", "enable": true}},
+	}, baseEdges())
+
+	got := h.compare(t)
+	if !strings.Contains(got.junit, "<error") || strings.Contains(got.junit, "piace.assessment") {
+		t.Fatalf("compare JUnit lacks the surfaced error or has an assessment case:\n%s", got.junit)
+	}
+
+	stub := newInferenceStub(t)
+	jsonIn := h.storedReport(t)
+	out := h.path("assessed.xml")
+	e := h.explain(t, stub, jsonIn, "--junit-out", out, "--targets", h.path("targets.yaml"))
+	if e.code != exitcode.Success {
+		t.Fatalf("explain exited %d\n%s", e.code, e.stderr)
+	}
+	data := readIfExists(t, out)
+	if !strings.Contains(data, `classname="piace.assessment"`) || !strings.Contains(data, "<error") {
+		t.Errorf("explain JUnit lacks the assessment case:\n%s", data)
+	}
+
+	for _, args := range [][]string{
+		{"--junit-out", h.path("only.xml")},
+		{"--targets", h.path("targets.yaml")},
+	} {
+		e := h.explain(t, stub, jsonIn, args...)
+		if e.code != exitcode.OperationalError || !strings.Contains(e.stderr, "must be given together") {
+			t.Errorf("%v: exit %d, stderr %q", args, e.code, e.stderr)
+		}
+	}
+}
