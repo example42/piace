@@ -77,6 +77,7 @@ func Validate(r model.Result) error {
 	}
 
 	v.aggregate(r)
+	v.unverified(r)
 	v.outcome(r)
 	v.disclosure(r)
 
@@ -211,6 +212,40 @@ func (v *validation) fileContent(where string, state model.FileContentState, sou
 	}
 	if (before != "" || after != "") && algorithm == "" {
 		v.addf("%s: carries a digest with no algorithm", where)
+	}
+}
+
+// unverified checks the run-level list of what suppressed warnings hid. Each
+// entry has to name a resource, a parameter and a reason this version writes,
+// be counted on at least one and at most every target, and appear once: a
+// duplicate or a count past the target total is a list that was edited, not
+// one the comparison produced.
+func (v *validation) unverified(r model.Result) {
+	type key struct {
+		identity  model.ResourceIdentity
+		parameter string
+		reason    model.UnverifiedReason
+	}
+	seen := map[key]bool{}
+	for i, item := range r.Unverified {
+		where := fmt.Sprintf("unverified[%d]", i)
+		if item.Identity.Type == "" || item.Identity.Title == "" {
+			v.addf("%s: identity is incomplete", where)
+		}
+		if item.Parameter == "" {
+			v.addf("%s: parameter is missing", where)
+		}
+		if !model.KnownUnverifiedReason(item.Reason) {
+			v.addf("%s: unknown reason %q", where, item.Reason)
+		}
+		if item.Nodes < 1 || item.Nodes > len(r.Targets) {
+			v.addf("%s: nodes is %d, expected 1 to %d", where, item.Nodes, len(r.Targets))
+		}
+		k := key{item.Identity, item.Parameter, item.Reason}
+		if seen[k] {
+			v.addf("%s: duplicate entry", where)
+		}
+		seen[k] = true
 	}
 }
 

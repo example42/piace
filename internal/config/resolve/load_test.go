@@ -3,6 +3,7 @@ package resolve
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/example42/piace/internal/config"
@@ -148,6 +149,69 @@ func TestLoad_JUnitSection(t *testing.T) {
 	}
 }
 
+func TestLoad_SensitiveSection(t *testing.T) {
+	dir := t.TempDir()
+	servicesPath := writeTempFile(t, dir, "services.yaml", validServicesYAML)
+
+	plain := writeTempFile(t, dir, "plain.yaml", validTargetsYAML)
+	cfg, err := Load(CommandCompare, plain, servicesPath, Overrides{})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Sensitive.AbsentFromBaseline != "" {
+		t.Errorf("policy set without the section: %q", cfg.Sensitive.AbsentFromBaseline)
+	}
+
+	for _, want := range []config.AbsentFromBaselinePolicy{config.AbsentFromBaselineReport, config.AbsentFromBaselineWarn, config.AbsentFromBaselineIgnore} {
+		path := writeTempFile(t, dir, "ok-"+string(want)+".yaml", "sensitive:\n  absent_from_baseline: "+string(want)+"\n"+validTargetsYAML)
+		cfg, err := Load(CommandCompare, path, servicesPath, Overrides{})
+		if err != nil {
+			t.Fatalf("Load %s: %v", want, err)
+		}
+		if cfg.Sensitive.AbsentFromBaseline != want {
+			t.Errorf("absent_from_baseline = %q, want %q", cfg.Sensitive.AbsentFromBaseline, want)
+		}
+	}
+
+	for name, body := range map[string]string{
+		"bad value":   "sensitive:\n  absent_from_baseline: skip\n",
+		"unknown key": "sensitive:\n  absent_from_baselines: warn\n",
+	} {
+		path := writeTempFile(t, dir, strings.ReplaceAll(name, " ", "-")+".yaml", body+validTargetsYAML)
+		if _, err := Load(CommandCompare, path, servicesPath, Overrides{}); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
+func TestLoad_NoticesSection(t *testing.T) {
+	dir := t.TempDir()
+	servicesPath := writeTempFile(t, dir, "services.yaml", validServicesYAML)
+
+	plain := writeTempFile(t, dir, "plain.yaml", validTargetsYAML)
+	cfg, err := Load(CommandCompare, plain, servicesPath, Overrides{})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Notices.ListUnverified {
+		t.Error("list_unverified on without the section")
+	}
+
+	on := writeTempFile(t, dir, "on.yaml", "notices:\n  list_unverified: true\n"+validTargetsYAML)
+	cfg, err = Load(CommandCompare, on, servicesPath, Overrides{})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Notices.ListUnverified {
+		t.Error("list_unverified not loaded")
+	}
+
+	typo := writeTempFile(t, dir, "typo.yaml", "notices:\n  list_unverifed: true\n"+validTargetsYAML)
+	if _, err := Load(CommandCompare, typo, servicesPath, Overrides{}); err == nil {
+		t.Error("an unknown notices key was accepted")
+	}
+}
+
 func TestLoad_FileContentSection(t *testing.T) {
 	dir := t.TempDir()
 	servicesPath := writeTempFile(t, dir, "services.yaml", validServicesYAML)
@@ -168,6 +232,15 @@ func TestLoad_FileContentSection(t *testing.T) {
 	}
 	if !cfg.FileContent.SuppressSourceWarnings {
 		t.Error("suppress_source_warnings not loaded")
+	}
+
+	historical := writeTempFile(t, dir, "historical.yaml", "file_content:\n  suppress_historical_warnings: true\n"+validTargetsYAML)
+	cfg, err = Load(CommandCompare, historical, servicesPath, Overrides{})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.FileContent.SuppressHistoricalWarnings || cfg.FileContent.SuppressSourceWarnings {
+		t.Error("suppress_historical_warnings not loaded independently")
 	}
 
 	typo := writeTempFile(t, dir, "typo.yaml", "file_content:\n  suppress_source_warning: true\n"+validTargetsYAML)

@@ -22,6 +22,39 @@ type Side struct {
 // Options controls notices without changing evidence resolution or its state.
 type Options struct {
 	SuppressSourceContentWarnings bool
+	// SuppressHistoricalContentWarnings omits the warning that a historical
+	// catalog retains no content digest, whatever parameters the resource
+	// carries. It keys on the cause, so it also covers files without a
+	// `source`, which SuppressSourceContentWarnings deliberately leaves alone.
+	SuppressHistoricalContentWarnings bool
+	// OnSuppressed, when set, is called once for each warning a suppression
+	// option omits, with the reason it was omitted. It lets a caller list
+	// what was hidden without the warning itself being reported.
+	OnSuppressed func(model.UnverifiedReason)
+}
+
+func (o Options) suppressHistoricalWarning(cause error) bool {
+	return o.SuppressHistoricalContentWarnings && errors.Is(cause, errHistoricalEvidence)
+}
+
+// suppresses reports whether a suppression option omits this warning, and
+// tells OnSuppressed why. cause is the evidence error behind the warning, or
+// nil when there is none. The source option is tried first, so a
+// source-backed file with no historical digest is attributed to it.
+func (o Options) suppresses(severity model.DiagnosticSeverity, evidence model.FileContentEvidence, cause error, sides ...Side) bool {
+	var reason model.UnverifiedReason
+	switch {
+	case o.suppressSourceWarning(severity, evidence, sides...):
+		reason = model.UnverifiedSourceContent
+	case o.suppressHistoricalWarning(cause):
+		reason = model.UnverifiedHistoricalContent
+	default:
+		return false
+	}
+	if o.OnSuppressed != nil {
+		o.OnSuppressed(reason)
+	}
+	return true
 }
 
 func (o Options) suppressSourceWarning(severity model.DiagnosticSeverity, evidence model.FileContentEvidence, sides ...Side) bool {
@@ -83,7 +116,7 @@ func ResolveMembershipEvidence(ctx context.Context, certname string, kind model.
 	if err != nil {
 		e.State = model.FileContentIndeterminate
 		reason, severity := classifyEvidenceError(err)
-		if opts.suppressSourceWarning(severity, e, side) {
+		if opts.suppresses(severity, e, err, side) {
 			return e, nil
 		}
 		d := verifyContentDiagnostic(severity, certname, side.Resource.Identity, "resource membership changed; "+reason)
@@ -120,7 +153,7 @@ func ResolveFileContentEvidence(ctx context.Context, certname string, identity m
 		if referenceChanged {
 			e.State = model.FileContentReferenceChanged
 		}
-		if opts.suppressSourceWarning(model.SeverityWarning, e, before, after) {
+		if opts.suppresses(model.SeverityWarning, e, nil, before, after) {
 			return e, nil
 		}
 		d := verifyContentDiagnostic(model.SeverityWarning, certname, identity, "directory, recursive or non-file source: byte-level content comparison is unsupported; recursive sourceselect rules are not evaluated")
@@ -152,13 +185,14 @@ func ResolveFileContentEvidence(ctx context.Context, certname string, identity m
 	// the baseline's reason is reported, so a comparison names the side
 	// a reader can do something about first.
 	reason, severity := "", model.SeverityWarning
+	var cause error
 	for _, err := range []error{ae, be} {
 		if err == nil {
 			continue
 		}
 		r, sev := classifyEvidenceError(err)
 		if reason == "" || sev == model.SeverityError || severity != model.SeverityError {
-			reason, severity = r, sev
+			reason, severity, cause = r, sev, err
 		}
 	}
 	if be == nil && ae == nil {
@@ -170,9 +204,9 @@ func ResolveFileContentEvidence(ctx context.Context, certname string, identity m
 		// indeterminate. Nothing failed and nothing was refused, so
 		// this is a warning: it is the same class as a directory that
 		// has no single set of bytes.
-		reason, severity = "the two catalogs carry content digests of different algorithms, which cannot be compared", model.SeverityWarning
+		reason, severity, cause = "the two catalogs carry content digests of different algorithms, which cannot be compared", model.SeverityWarning, nil
 	}
-	if opts.suppressSourceWarning(severity, e, before, after) {
+	if opts.suppresses(severity, e, cause, before, after) {
 		return e, nil
 	}
 	d := verifyContentDiagnostic(severity, certname, identity, reason)

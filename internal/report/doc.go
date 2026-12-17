@@ -211,6 +211,17 @@ const ImpactEstimateLabel = "Potential impact estimate"
 // nodes" or "blast radius").
 const ImpactEstimateNote = "Reports only that a node's latest stored catalog contains this exact resource type and title. It does not state that the node will change, and PIACE does not compile these nodes."
 
+// UnverifiedLabel is the visible heading of the run-level list of resource
+// parameters PIACE could not verify and whose warnings a suppression option
+// hid. It is shown only when the targets file asks for it
+// (`notices.list_unverified`).
+const UnverifiedLabel = "Not verified (warnings suppressed by configuration)"
+
+// UnverifiedNote is the fixed sentence shown beside UnverifiedLabel in every
+// format. The section is a notice, not a finding: it must not read as a
+// warning, and it must not read as evidence that nothing changed either.
+const UnverifiedNote = "PIACE could not verify these resource parameters, and the targets file suppresses the warnings for them. This is a notice: it does not change the outcome or the exit code, and the absence of a reported difference for them does not mean they are unchanged."
+
 // AssessmentLabel is the visible heading of the change-assessment
 // section. The section is named for what it is, an assessment of a
 // change, and never for the outcome of the comparison, which the

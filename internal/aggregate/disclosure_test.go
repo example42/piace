@@ -37,7 +37,7 @@ func TestGroupDisclosureFromDifferThroughConsumers(t *testing.T) {
 					if name == protectedName && (policy == "selector" || policy == "wrapper_and_selector") {
 						target.Redact = []config.RedactionSelector{{Type: "User", Parameter: "password"}}
 					}
-					nd, diagnostics := diff.Diff(context.Background(), target, catalog("old-secret", true), catalog("new-secret", false), nil, filecontent.Options{})
+					nd, diagnostics := diff.Diff(context.Background(), target, catalog("old-secret", true), catalog("new-secret", false), nil, filecontent.Options{}, diff.Options{})
 					if len(diagnostics) != 0 || len(nd.ResourceChanges) != 1 {
 						t.Fatalf("comparison failed: %+v, %+v", nd, diagnostics)
 					}

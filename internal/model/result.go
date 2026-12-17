@@ -78,6 +78,12 @@ type Result struct {
 	// here only because the JSON report is this struct.
 	ImpactEstimateLabel string `json:"impact_estimate_label,omitempty"`
 	ImpactEstimateNote  string `json:"impact_estimate_note,omitempty"`
+	// Unverified lists the resource parameters PIACE could not verify whose
+	// warnings a suppression option hid, deduplicated across the run. It is
+	// a notice, not a diagnostic: it never changes an outcome or an exit
+	// code. It is empty unless the targets file asks for it
+	// (`notices.list_unverified`).
+	Unverified []UnverifiedItem `json:"unverified,omitempty"`
 	// Diagnostics holds run-level diagnostics that belong to no single
 	// target: invalid global configuration, and the estimate_impact failures
 	// impact.EstimateAll reports for run-wide deduplicated identities.

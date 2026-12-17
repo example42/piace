@@ -48,6 +48,9 @@ type Workflow struct {
 	// verified comparison.
 	ContentRetriever filecontent.ContentRetriever
 	ContentOptions   filecontent.Options
+	// DiffOptions is run-level comparison policy; its zero value reports
+	// every difference.
+	DiffOptions diff.Options
 	// ImpactQuerier issues the bounded PQL estimates. See doc.go for why
 	// a nil querier is reported rather than skipped.
 	ImpactQuerier impact.ImpactQuerier
@@ -91,6 +94,7 @@ func (w *Workflow) Run(ctx context.Context, cfg resolve.Config) model.Result {
 	})
 
 	result.Aggregate = aggregate.Build(nodeDiffs)
+	result.Unverified = model.CollectUnverified(result.Targets)
 
 	estimates, diagnostics := w.estimateImpact(ctx, cfg.Targets, nodeDiffs)
 	result.ImpactEstimates = estimates
@@ -181,7 +185,7 @@ func (w *Workflow) compareTarget(ctx context.Context, target resolve.Target) mod
 	}
 	candidate.ContentContext = model.ContentContext{Source: "compiler", Environment: candidate.Environment, CatalogIdentity: candidateCatalog.CodeID}
 
-	nodeDiff, diagnostics := diff.Diff(ctx, target, baseline, candidate, w.ContentRetriever, w.ContentOptions)
+	nodeDiff, diagnostics := diff.Diff(ctx, target, baseline, candidate, w.ContentRetriever, w.ContentOptions, w.DiffOptions)
 	tr.NodeDiff = &nodeDiff
 	tr.Diagnostics = append(tr.Diagnostics, diagnostics...)
 	return tr

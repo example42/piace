@@ -178,6 +178,36 @@ assert byte equality. Retrieval errors, invalid checksums, warnings for
 resources without a source, and incompatible digest algorithms remain visible.
 `capture` keeps its existing diagnostics.
 
+`file_content.suppress_historical_warnings: true` silences one specific
+`verify_content` warning, "historical catalog has no retained content digest",
+for any File resource, with or without a `source`. It is independent of
+`suppress_source_warnings` and works the same way: all four formats, evidence
+and differences unchanged, errors and every other warning still visible. The
+trade-off is that the baseline side of those files stays unverified without a
+notice, so enable it only when that is expected, for example a baseline taken
+from a catalog without static file metadata.
+
+**Listing what suppressed warnings hid.** Each suppression option trades a
+warning for silence, and the thing it was about stays unverified. The top-level
+`notices:` section adds one run-level list of those, in every format:
+
+```yaml
+notices:
+  list_unverified: true
+```
+
+It lists every resource parameter that `file_content.suppress_source_warnings`,
+`file_content.suppress_historical_warnings` or `sensitive.absent_from_baseline:
+ignore` kept out of the report, once for the whole run and not per node: one line
+per resource and parameter (`content` for a File), the reason, and the number of
+nodes it was seen on. It never carries a value. Resources an `exclude` rule
+covers are left out. A `warn` policy is not listed, since it already warns.
+
+It is a notice, not a warning: it appears under its own heading (text, HTML and
+JUnit; `unverified` in JSON), it never changes an outcome or an exit code, and it
+says so. It is off by default, and with it off every report is unchanged. A parameter
+listed there was not found to be unchanged; it was not compared.
+
 The text report drops edge changes because a run's edge differences usually
 outnumber its resource differences and are usually connected to them, so a
 linear CI log reads better without them. Usually, not always: an edge can
@@ -561,6 +591,84 @@ that type stringifies, which today is `Regexp` and nothing else. An unmeasured
 rich type is reported as a difference with a warning saying it may be
 representation rather than change. A sensitive parameter cannot be compared
 against a PuppetDB baseline at all, because the baseline does not contain it.
+
+**Sensitive parameters on any resource.** The same deletion applies to every
+resource, not only to File `content`: a Class or define parameter typed
+`Sensitive`, or a `User` `password`, is absent from the stored baseline while
+the compiled candidate has it. By default PIACE reports that as a
+`parameter_changed` row. Because the parameter is sensitive, both sides print as
+`"<redacted>" -> "<redacted>"`, so it reads as a change of secret on every run
+even when nothing changed.
+
+The top-level `sensitive:` section of the targets file changes that, and
+nothing else:
+
+```yaml
+sensitive:
+  absent_from_baseline: warn   # report (default) | warn | ignore
+```
+
+- `report`: a difference, as above.
+- `warn`: not a difference; one warning per resource and parameter, never the
+  value: "marked sensitive by the candidate and absent from the PuppetDB
+  baseline ... cannot be verified".
+- `ignore`: not a difference and no warning.
+
+It applies only when all of these hold: the baseline came from PuppetDB, the
+candidate has the parameter and marks it sensitive (a `sensitive_parameters`
+entry or a `Sensitive` wrapper), and the baseline does not have it. A sensitive
+parameter the baseline does hold (including one that was plain before and is
+sensitive now), a parameter the candidate removed, a non-sensitive parameter,
+and any baseline that is not PuppetDB's remain differences.
+
+The cost is a blind spot you accept by opting in: a genuinely new sensitive
+parameter looks exactly like a stripped one, and a changed sensitive value
+cannot be seen either way. `warn` keeps each one visible in every format;
+`ignore` does not, and a run can then be reported clean without anyone having
+looked at them. File `content` has its own handling, described next.
+
+**Sensitive File content and a PuppetDB baseline.** A File managed with
+`content => Sensitive(...)`, typical for files holding credentials, keys or
+tokens, has no `content` in the stored baseline, and usually no `source` or
+checksum either. PIACE then has no historical evidence for it, and no way to
+obtain any: the candidate side is compiled and carries the bytes, but the
+baseline side cannot be hashed or fetched. Consequences:
+
+- Each such File yields the warning `verify_content: historical catalog has no
+  retained content digest; current environment bytes cannot verify historical
+  content`, and its content state is `content_indeterminate`.
+- A change to that file's content cannot be detected, whatever the candidate
+  holds. The warning marks a blind spot, not a clean comparison, and the run is
+  never reported as verified for those files.
+- Other differences on the same File (ownership, mode, `ensure`) are still
+  compared normally.
+- `file_content.suppress_historical_warnings: true` hides the warning for every
+  File without a retained digest. It does not remove the blind spot, so keep the
+  warning on until you have reviewed which files it names. It does not suppress
+  errors, and `suppress_source_warnings` does not apply because these files
+  have no `source`.
+
+The limit comes from Puppet's PuppetDB terminus, not from PIACE, so it applies
+to every PuppetDB baseline. Alternatives, in order of how much they restore:
+
+1. **Use a file baseline compiled by the compiler.** Run `piace capture catalog`
+   against the baseline environment and set `baseline.source: file` (see
+   [If you must use v3](#if-you-must-use-v3-compare-against-a-captured-file),
+   which also works with v4). The compiler's catalog is not rewritten by the
+   PuppetDB terminus, so it may still carry the Sensitive `content`, which would
+   give the baseline side inline evidence. This is not measured: whether a
+   compiler's v4 response carries Sensitive values, and whether they survive
+   into the snapshot, has not been checked on any deployment. Try it on one
+   node and see whether the warning disappears. If it works, the snapshot holds
+   secret bytes: treat it as a secret, and do not commit it or publish it as a
+   CI artifact.
+2. **Review the inputs instead of the output.** A change to a credential-bearing
+   file comes from the Puppet code or the Hiera data that builds the Sensitive
+   value, so review it there, for example in the merge request that changes the
+   data or the template. PIACE then covers the rest of the catalog.
+3. **Accept the blind spot knowingly.** Leave the warning visible, or set
+   `suppress_historical_warnings` once the list of files it names has been
+   reviewed, and do not treat a clean outcome as covering those files.
 
 **The v3 warning.** With `catalog_api: v3`, or any permitted v4-to-v3 fallback,
 `$trusted` in the compiled catalog can reflect the catalog-reader certificate

@@ -651,6 +651,13 @@ pre {
 <div class="banner {{if eq .Severity "error"}}banner-error{{else}}banner-warn{{end}}"><strong>{{.Operation}}.</strong> {{.Message}}</div>
 {{end}}
 {{end}}
+{{- if .Unverified}}
+<h2>{{.UnverifiedLabel}} <span class="count">{{len .Unverified}}</span></h2>
+<div class="banner banner-note">{{.UnverifiedNote}}</div>
+<section class="card">
+  <ul class="plain">{{range .Unverified}}<li><span class="ident">{{.Identity}} {{.Parameter}}</span>: {{.Reason}} ({{.Nodes}})</li>{{end}}</ul>
+</section>
+{{end}}
 {{- with .Assessment}}
 
 <h2>{{.Label}} <span class="badge {{.RiskClass}}">{{.Risk}}</span></h2>

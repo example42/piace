@@ -34,6 +34,7 @@ import (
 	"github.com/example42/piace/internal/compiler"
 	"github.com/example42/piace/internal/config"
 	"github.com/example42/piace/internal/config/resolve"
+	"github.com/example42/piace/internal/diff"
 	"github.com/example42/piace/internal/exitcode"
 	"github.com/example42/piace/internal/filecontent"
 	"github.com/example42/piace/internal/impact"
@@ -279,7 +280,14 @@ func runCompare(args []string, stdout, stderr *os.File) exitcode.Code {
 		return exitcode.OperationalError
 	}
 
-	workflow.ContentOptions = filecontent.Options{SuppressSourceContentWarnings: cfg.FileContent.SuppressSourceWarnings}
+	workflow.ContentOptions = filecontent.Options{
+		SuppressSourceContentWarnings:     cfg.FileContent.SuppressSourceWarnings,
+		SuppressHistoricalContentWarnings: cfg.FileContent.SuppressHistoricalWarnings,
+	}
+	workflow.DiffOptions = diff.Options{
+		SensitiveAbsentFromBaseline: cfg.Sensitive.AbsentFromBaseline,
+		ListUnverified:              cfg.Notices.ListUnverified,
+	}
 	result := workflow.Run(context.Background(), cfg)
 
 	if err := writeReports(f, result, cfg.JUnit, stdout); err != nil {

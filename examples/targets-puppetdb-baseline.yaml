@@ -31,6 +31,30 @@ version: 1
 #
 # file_content:
 #   suppress_source_warnings: true
+#
+# Also optional and default false: omit the "historical catalog has no
+# retained content digest" warning for every File, with or without a
+# `source`. The baseline side of those files then stays unverified silently.
+#
+#   suppress_historical_warnings: true
+
+# Optional, run-level. Puppet's PuppetDB terminus deletes sensitive parameters
+# before storing a catalog, so a PuppetDB baseline never has them and each one
+# the candidate has reads as a change. Default `report` keeps that. `warn`
+# reports no difference and warns once per resource and parameter; `ignore`
+# does neither. Only parameters the candidate marks sensitive and the baseline
+# lacks are affected, and a genuinely new sensitive parameter is hidden too.
+#
+# sensitive:
+#   absent_from_baseline: warn
+
+# Optional, run-level, default false. Adds one notice (not a warning) listing
+# the resource parameters the options above kept out of the report, deduplicated
+# across the run, with how many nodes each was seen on. It changes no outcome
+# and no exit code.
+#
+# notices:
+#   list_unverified: true
 
 defaults:
   candidate:

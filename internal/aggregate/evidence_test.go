@@ -41,7 +41,7 @@ func TestMembershipEvidenceGroupingAndDisclosure(t *testing.T) {
 					if removed {
 						before, after = after, before
 					}
-					nd, ds := diff.Diff(context.Background(), resolve.Target{Certname: spec.name, Redact: []config.RedactionSelector{{Type: resourceType, Parameter: "token"}}}, before, after, nil, filecontent.Options{})
+					nd, ds := diff.Diff(context.Background(), resolve.Target{Certname: spec.name, Redact: []config.RedactionSelector{{Type: resourceType, Parameter: "token"}}}, before, after, nil, filecontent.Options{}, diff.Options{})
 					if len(ds) != 0 || len(nd.ResourceChanges) != 1 {
 						t.Fatalf("diff failed: %+v %+v", nd, ds)
 					}
@@ -207,7 +207,7 @@ func TestDistinctSensitiveMembershipEvidenceNeverMerges(t *testing.T) {
 				if removed {
 					before, after = after, before
 				}
-				nd, ds := diff.Diff(context.Background(), resolve.Target{Certname: secret[:1]}, before, after, nil, filecontent.Options{})
+				nd, ds := diff.Diff(context.Background(), resolve.Target{Certname: secret[:1]}, before, after, nil, filecontent.Options{}, diff.Options{})
 				if len(ds) != 0 {
 					t.Fatal(ds)
 				}

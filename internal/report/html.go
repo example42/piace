@@ -82,10 +82,15 @@ type htmlView struct {
 	EdgeAggregate []htmlEdgeGroup
 	// EstimateLabel and EstimateNote carry the mandatory wording into the
 	// document; see doc.go.
-	EstimateLabel   string
-	EstimateNote    string
-	Estimates       []htmlEstimate
-	Diagnostics     []htmlDiagnostic
+	EstimateLabel string
+	EstimateNote  string
+	Estimates     []htmlEstimate
+	Diagnostics   []htmlDiagnostic
+	// Unverified is the run-level notice of what suppressed warnings hid.
+	// It is empty, and renders nothing, unless the run asked for it.
+	UnverifiedLabel string
+	UnverifiedNote  string
+	Unverified      []htmlUnverified
 	CanonicalJSON   string
 	TotalTargets    int
 	TotalGroups     int
@@ -263,6 +268,13 @@ type htmlEstimate struct {
 	Failed    bool
 }
 
+type htmlUnverified struct {
+	Identity  string
+	Parameter string
+	Reason    string
+	Nodes     string
+}
+
 type htmlDiagnostic struct {
 	Severity  string
 	Operation string
@@ -329,6 +341,14 @@ func buildHTMLView(r model.Result, a *assess.Assessment, canonicalJSON string) h
 			Severity: string(d.Severity), Operation: string(d.Operation), Message: d.Message,
 		})
 	}
+
+	for _, item := range r.Unverified {
+		view.Unverified = append(view.Unverified, htmlUnverified{
+			Identity: item.Identity.String(), Parameter: item.Parameter,
+			Reason: unverifiedReasonText(item.Reason), Nodes: unverifiedNodes(item.Nodes),
+		})
+	}
+	view.UnverifiedLabel, view.UnverifiedNote = UnverifiedLabel, UnverifiedNote
 
 	view.Tally = buildHTMLTally(view, changes, edges)
 	view.Assessment = buildHTMLAssessment(a)
