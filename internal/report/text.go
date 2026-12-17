@@ -110,6 +110,7 @@ func Text(r model.Result, a *assess.Assessment, opts Options) ([]byte, error) {
 	writeTextAggregate(&b, r.Aggregate)
 	writeTextImpact(&b, r.ImpactEstimates, opts)
 	writeTextRunDiagnostics(&b, r.Diagnostics)
+	writeTextUnverified(&b, r.Unverified)
 	writeTextAssessment(&b, a)
 
 	return b.Bytes(), nil

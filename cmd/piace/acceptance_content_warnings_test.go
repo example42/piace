@@ -77,3 +77,67 @@ func TestAcceptance_SuppressSourceWarningsPreservesErrors(t *testing.T) {
 		}
 	}
 }
+
+const listUnverified = "notices:\n  list_unverified: true\n"
+
+// The notice lists what a suppression hid, once for the run, in every format,
+// without being a warning and without changing a single outcome.
+func TestAcceptance_ListUnverifiedNotice(t *testing.T) {
+	h := newHarness(t)
+	baseline := []resourceSpec{
+		{Type: "File", Title: "/same", Parameters: map[string]any{"source": "puppet:///modules/app/same"}},
+		{Type: "File", Title: "/directory", Parameters: map[string]any{"source": "puppet:///modules/app/dir", "recurse": true}},
+	}
+	h.seedTarget("web-01.example.test", baseline, baseline, nil)
+	h.seedTarget("web-02.example.test", baseline, baseline, nil)
+	h.compiler.fileContent["modules/app/same"] = "same bytes"
+	targets := targetsYAML(defaultDefaults, target("web-01.example.test"), target("web-02.example.test"))
+
+	h.writeConfigs(t, suppressSourceWarnings+targets)
+	quiet := h.compare(t)
+	h.writeConfigs(t, suppressSourceWarnings+listUnverified+targets)
+	listed := h.compare(t)
+
+	if quiet.code != listed.code || listed.code != exitcode.Success {
+		t.Fatalf("exits = %d/%d, stderr: %s / %s", quiet.code, listed.code, quiet.stderr, listed.stderr)
+	}
+	for format, artifact := range quiet.all() {
+		if strings.Contains(artifact, "Not verified") || strings.Contains(artifact, `"unverified"`) {
+			t.Errorf("%s carries the notice without asking for it", format)
+		}
+	}
+	for format, artifact := range listed.all() {
+		wants := []string{"/same", "/directory"}
+		if format == "json" {
+			wants = append(wants, `"unverified"`)
+		} else {
+			wants = append(wants, "Not verified (warnings suppressed by configuration)")
+		}
+		for _, want := range wants {
+			if !strings.Contains(artifact, want) {
+				t.Errorf("%s lacks %q", format, want)
+			}
+		}
+		if strings.Contains(artifact, "verify_content") || strings.Contains(artifact, "WARNING") {
+			t.Errorf("%s presents the notice as a warning", format)
+		}
+	}
+
+	var original, result model.Result
+	if err := json.Unmarshal([]byte(quiet.json), &original); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(listed.json), &result); err != nil {
+		t.Fatal(err)
+	}
+	want := []model.UnverifiedItem{
+		{Identity: model.ResourceIdentity{Type: "File", Title: "/directory"}, Parameter: "content", Reason: model.UnverifiedSourceContent, Nodes: 2},
+		{Identity: model.ResourceIdentity{Type: "File", Title: "/same"}, Parameter: "content", Reason: model.UnverifiedSourceContent, Nodes: 2},
+	}
+	if !reflect.DeepEqual(result.Unverified, want) {
+		t.Fatalf("unverified = %+v", result.Unverified)
+	}
+	if len(result.Diagnostics) != 0 || result.Outcome != original.Outcome || !reflect.DeepEqual(result.Aggregate, original.Aggregate) || !reflect.DeepEqual(result.Targets, original.Targets) {
+		t.Fatal("the notice changed a diagnostic, an outcome or a comparison")
+	}
+}

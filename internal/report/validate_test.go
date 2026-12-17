@@ -54,6 +54,14 @@ func TestValidate_AcceptsACompleteComparison(t *testing.T) {
 // TestValidate_AcceptsAPartialComparison: a target whose compilation
 // failed carries no node diff, and that is a complete report of a
 // partial comparison rather than a broken document.
+func TestValidate_AcceptsAnUnverifiedList(t *testing.T) {
+	r := validResult()
+	r.Unverified = []model.UnverifiedItem{{Identity: model.ResourceIdentity{Type: "File", Title: "/a"}, Parameter: "content", Reason: model.UnverifiedHistoricalContent, Nodes: 2}}
+	if err := Validate(r); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+}
+
 func TestValidate_AcceptsAPartialComparison(t *testing.T) {
 	r := validResult()
 	r.Targets[1] = model.TargetResult{
@@ -139,6 +147,25 @@ func TestValidate_RejectsInconsistentDocuments(t *testing.T) {
 				r.Aggregate.Groups[0].Certnames = append(r.Aggregate.Groups[0].Certnames, "web-02.example.test")
 			},
 			want: "no matching change reference",
+		},
+		"an unverified entry with an unknown reason": {
+			mutate: func(r *model.Result) {
+				r.Unverified = []model.UnverifiedItem{{Identity: model.ResourceIdentity{Type: "File", Title: "/a"}, Parameter: "content", Reason: "because", Nodes: 1}}
+			},
+			want: "unknown reason",
+		},
+		"an unverified entry counted on more nodes than the run has": {
+			mutate: func(r *model.Result) {
+				r.Unverified = []model.UnverifiedItem{{Identity: model.ResourceIdentity{Type: "File", Title: "/a"}, Parameter: "content", Reason: model.UnverifiedSourceContent, Nodes: 3}}
+			},
+			want: "nodes is 3",
+		},
+		"a repeated unverified entry": {
+			mutate: func(r *model.Result) {
+				item := model.UnverifiedItem{Identity: model.ResourceIdentity{Type: "File", Title: "/a"}, Parameter: "content", Reason: model.UnverifiedSourceContent, Nodes: 1}
+				r.Unverified = []model.UnverifiedItem{item, item}
+			},
+			want: "duplicate entry",
 		},
 		"an edge group keyed on a resource": {
 			mutate: func(r *model.Result) { r.Aggregate.Groups[0].Key.Kind = model.ChangeEdgeAdded },

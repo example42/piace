@@ -6,6 +6,36 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `file_content.suppress_historical_warnings: true` in the targets file
+  silences the `verify_content` warning "historical catalog has no retained
+  content digest" for any File resource, including those without a `source`,
+  which `suppress_source_warnings` does not cover. Evidence, differences,
+  errors and other warnings are unchanged. Defaults to false.
+
+- A top-level `sensitive:` section in the targets file.
+  `absent_from_baseline: warn | ignore` stops a parameter the candidate marks
+  sensitive, and a PuppetDB baseline cannot hold, from being reported as a
+  difference (it prints as `"<redacted>" -> "<redacted>"` on every run). `warn`
+  records one warning per resource and parameter; `ignore` records nothing.
+  Defaults to `report`, the previous behaviour. A genuinely new sensitive
+  parameter is hidden as well, which is why it is opt-in.
+
+- `notices.list_unverified: true` in the targets file adds one run-level
+  notice, in text, HTML, JUnit and JSON (`unverified`), listing the resource
+  parameters PIACE could not verify and whose warnings a suppression option hid:
+  one line per resource and parameter with the reason and how many nodes it was
+  seen on, never a value. It is a notice, not a warning, and never changes an
+  outcome or an exit code. Defaults to false; with it off, reports are unchanged.
+
+### Documented
+
+- A File whose `content` is Sensitive has no content in a PuppetDB baseline,
+  so its content changes cannot be detected and it always raises the
+  "no retained content digest" warning. See "Sensitive File content and a
+  PuppetDB baseline" in the README.
+
 ## [0.7.0] - 2026-10-23
 
 ### Added

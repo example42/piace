@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"sort"
 
+	"github.com/example42/piace/internal/config"
 	"github.com/example42/piace/internal/filecontent"
 	"github.com/example42/piace/internal/model"
 )
@@ -46,9 +47,10 @@ func diffResources(
 	retriever filecontent.ContentRetriever,
 	f fidelity,
 	contentOptions filecontent.Options,
-) ([]rawResourceChange, []model.Diagnostic) {
+) ([]rawResourceChange, []model.Diagnostic, []model.UnverifiedItem) {
 	var changes []rawResourceChange
 	var diagnostics []model.Diagnostic
+	notes := &unverifiedNotes{on: f.listUnverified}
 
 	allIdentities := unionIdentities(beforeResources, afterResources)
 	for _, identity := range allIdentities {
@@ -57,26 +59,26 @@ func diffResources(
 
 		switch {
 		case inBefore && !inAfter:
-			change, diag := membershipChange(ctx, certname, model.ChangeResourceRemoved, filecontent.Side{Resource: beforeRes, Context: beforeContext}, retriever, contentOptions)
+			change, diag := membershipChange(ctx, certname, model.ChangeResourceRemoved, filecontent.Side{Resource: beforeRes, Context: beforeContext}, retriever, notes.options(contentOptions, identity))
 			changes = append(changes, change)
 			if diag != nil {
 				diagnostics = append(diagnostics, *diag)
 			}
 		case !inBefore && inAfter:
-			change, diag := membershipChange(ctx, certname, model.ChangeResourceAdded, filecontent.Side{Resource: afterRes, Context: afterContext}, retriever, contentOptions)
+			change, diag := membershipChange(ctx, certname, model.ChangeResourceAdded, filecontent.Side{Resource: afterRes, Context: afterContext}, retriever, notes.options(contentOptions, identity))
 			changes = append(changes, change)
 			if diag != nil {
 				diagnostics = append(diagnostics, *diag)
 			}
 		default:
 			paramChanges, diags := diffParameters(ctx, certname, identity,
-				filecontent.Side{Resource: beforeRes, Context: beforeContext}, filecontent.Side{Resource: afterRes, Context: afterContext}, retriever, f, contentOptions)
+				filecontent.Side{Resource: beforeRes, Context: beforeContext}, filecontent.Side{Resource: afterRes, Context: afterContext}, retriever, f, contentOptions, notes)
 			changes = append(changes, paramChanges...)
 			diagnostics = append(diagnostics, diags...)
 		}
 	}
 
-	return changes, diagnostics
+	return changes, diagnostics, notes.items
 }
 
 func membershipChange(ctx context.Context, certname string, kind model.ChangeKind, side filecontent.Side, retriever filecontent.ContentRetriever, contentOptions filecontent.Options) (rawResourceChange, *model.Diagnostic) {
@@ -110,6 +112,7 @@ func diffParameters(
 	retriever filecontent.ContentRetriever,
 	f fidelity,
 	contentOptions filecontent.Options,
+	notes *unverifiedNotes,
 ) ([]rawResourceChange, []model.Diagnostic) {
 	var changes []rawResourceChange
 	var diagnostics []model.Diagnostic
@@ -141,6 +144,15 @@ func diffParameters(
 		if reflect.DeepEqual(bv, av) {
 			continue
 		}
+		if policy := f.sensitiveAbsent; (policy == config.AbsentFromBaselineWarn || policy == config.AbsentFromBaselineIgnore) &&
+			f.sensitiveAbsentFromBaseline(beforeSide.Resource, afterSide.Resource, name) {
+			if policy == config.AbsentFromBaselineWarn {
+				diagnostics = append(diagnostics, sensitiveAbsentDiagnostic(certname, identity, name))
+			} else {
+				notes.add(identity, name, model.UnverifiedSensitiveAbsent)
+			}
+			continue
+		}
 		if equal, unmeasured := f.equal(bv, av); equal {
 			continue
 		} else if unmeasured != "" {
@@ -157,7 +169,7 @@ func diffParameters(
 
 	if isFile && (fileContentDiffers || filecontent.NeedsEvidence(beforeSide.Resource) || filecontent.NeedsEvidence(afterSide.Resource)) {
 		evidence, diag := filecontent.ResolveFileContentEvidence(ctx, certname,
-			identity, beforeSide, afterSide, retriever, contentOptions)
+			identity, beforeSide, afterSide, retriever, notes.options(contentOptions, identity))
 		if diag != nil {
 			diagnostics = append(diagnostics, *diag)
 		}

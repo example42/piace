@@ -24,7 +24,51 @@ type TargetFile struct {
 	// FileContent is run-level File content policy; like JUnit it applies
 	// to the whole run, not to a target.
 	FileContent FileContentConfig `json:"file_content,omitempty" yaml:"file_content,omitempty"`
-	Targets     []Target          `json:"targets" yaml:"targets"`
+	// Sensitive is run-level policy for sensitive parameters a PuppetDB
+	// baseline cannot hold.
+	Sensitive SensitiveConfig `json:"sensitive,omitempty" yaml:"sensitive,omitempty"`
+	// Notices selects informational sections added to the report. They never
+	// change an outcome or an exit code.
+	Notices NoticesConfig `json:"notices,omitempty" yaml:"notices,omitempty"`
+	Targets []Target      `json:"targets" yaml:"targets"`
+}
+
+// NoticesConfig selects informational report sections. Every key defaults to
+// false, which is the default report.
+type NoticesConfig struct {
+	// ListUnverified adds one run-level list of the resource parameters PIACE
+	// could not verify and whose warnings a suppression option hid
+	// (file_content.suppress_source_warnings, file_content.suppress_historical_warnings
+	// and sensitive.absent_from_baseline: ignore). It is a notice, not a
+	// warning, and it is deduplicated across the run rather than per node.
+	ListUnverified bool `json:"list_unverified,omitempty" yaml:"list_unverified,omitempty"`
+}
+
+// AbsentFromBaselinePolicy selects how a parameter the candidate marks
+// sensitive, and a PuppetDB baseline lacks, is reported. Puppet's PuppetDB
+// terminus deletes sensitive parameters before storing a catalog, so such a
+// parameter's absence is not evidence that it changed.
+type AbsentFromBaselinePolicy string
+
+const (
+	// AbsentFromBaselineReport reports the parameter as a difference. It is
+	// the default, and is also the empty value.
+	AbsentFromBaselineReport AbsentFromBaselinePolicy = "report"
+	// AbsentFromBaselineWarn does not report a difference and records one
+	// warning naming the resource and parameter.
+	AbsentFromBaselineWarn AbsentFromBaselinePolicy = "warn"
+	// AbsentFromBaselineIgnore neither reports a difference nor warns.
+	AbsentFromBaselineIgnore AbsentFromBaselinePolicy = "ignore"
+)
+
+// SensitiveConfig selects how sensitive parameters are compared against a
+// PuppetDB baseline. Its zero value is the default report.
+type SensitiveConfig struct {
+	// AbsentFromBaseline applies only when the baseline came from PuppetDB
+	// and the candidate marks the parameter sensitive. A new sensitive
+	// parameter looks exactly like a stripped one there, so warn and ignore
+	// can hide a real addition; report cannot.
+	AbsentFromBaseline AbsentFromBaselinePolicy `json:"absent_from_baseline,omitempty" yaml:"absent_from_baseline,omitempty"`
 }
 
 // FileContentConfig selects how File content notices are reported. Every
@@ -37,6 +81,11 @@ type FileContentConfig struct {
 	// leaves comparison evidence, source-reference differences, errors and
 	// warnings for resources without a source untouched.
 	SuppressSourceWarnings bool `json:"suppress_source_warnings,omitempty" yaml:"suppress_source_warnings,omitempty"`
+	// SuppressHistoricalWarnings silences the verify_content warning that a
+	// historical (baseline) catalog retains no content digest, for any File
+	// resource, with or without a `source`. Other warnings and every error
+	// are untouched.
+	SuppressHistoricalWarnings bool `json:"suppress_historical_warnings,omitempty" yaml:"suppress_historical_warnings,omitempty"`
 }
 
 // JUnitConfig selects what the JUnit report (`compare --junit-out`,

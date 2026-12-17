@@ -97,6 +97,10 @@ type NodeDiff struct {
 	EdgeChanges     []EdgeChange       `json:"edge_changes,omitempty"`
 	Exclusions      []ExclusionOutcome `json:"exclusions,omitempty"`
 	HasDifference   bool               `json:"has_difference"`
+	// Unverified holds what this node's suppressed warnings hid. It is not
+	// serialized per node: the run reports one deduplicated list instead
+	// (Result.Unverified), built from these by CollectUnverified.
+	Unverified []UnverifiedItem `json:"-"`
 }
 
 // AggregateChangeKey identifies one aggregate group. Groups share kind,

@@ -100,6 +100,11 @@ func JUnit(r model.Result, a *assess.Assessment, opts JUnitOptions) ([]byte, err
 		}
 		suite.Cases = append(suite.Cases, c)
 	}
+	if len(r.Unverified) > 0 {
+		var output bytes.Buffer
+		writeTextUnverified(&output, r.Unverified)
+		suite.Cases = append(suite.Cases, newJUnitInfoCase("not verified", "piace.unverified", "unverified", output.String(), opts))
+	}
 	if opts.ImpactCase && len(r.ImpactEstimates) > 0 {
 		var output bytes.Buffer
 		writeTextImpact(&output, r.ImpactEstimates, Options{ImpactNodes: true})

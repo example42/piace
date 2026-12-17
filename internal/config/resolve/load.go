@@ -125,7 +125,7 @@ func Load(cmd Command, targetsPath, servicesPath string, ov Overrides) (Config, 
 		return Config{}, c.result()
 	}
 	return Config{Targets: targets, Services: services, Required: need,
-		JUnit: runSections.JUnit, FileContent: runSections.FileContent}, nil
+		JUnit: runSections.JUnit, FileContent: runSections.FileContent, Sensitive: runSections.Sensitive, Notices: runSections.Notices}, nil
 }
 
 // serviceSetFor decodes the target file a second time, without

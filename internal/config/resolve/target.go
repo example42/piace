@@ -26,6 +26,12 @@ func ResolveTargets(tf config.TargetFile, targetFileDir string, cmd Command) (ta
 		c.addf("target file: unsupported version %d, expected %d", tf.Version, config.TargetFileVersion)
 	}
 
+	switch tf.Sensitive.AbsentFromBaseline {
+	case "", config.AbsentFromBaselineReport, config.AbsentFromBaselineWarn, config.AbsentFromBaselineIgnore:
+	default:
+		c.addf("sensitive.absent_from_baseline: unsupported value %q, expected report, warn or ignore", tf.Sensitive.AbsentFromBaseline)
+	}
+
 	if len(tf.Targets) == 0 {
 		c.addf("target file: no targets configured")
 	}

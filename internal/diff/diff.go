@@ -3,10 +3,24 @@ package diff
 import (
 	"context"
 
+	"github.com/example42/piace/internal/config"
 	"github.com/example42/piace/internal/config/resolve"
 	"github.com/example42/piace/internal/filecontent"
 	"github.com/example42/piace/internal/model"
 )
+
+// Options is run-level policy that changes what a comparison reports. Its
+// zero value is the default: every difference is reported.
+type Options struct {
+	// SensitiveAbsentFromBaseline says what to do with a parameter the
+	// candidate marks sensitive that a PuppetDB baseline lacks. See
+	// config.AbsentFromBaselinePolicy.
+	SensitiveAbsentFromBaseline config.AbsentFromBaselinePolicy
+	// ListUnverified makes the comparison record, in NodeDiff.Unverified,
+	// what the suppression options hid. It changes no difference, diagnostic
+	// or outcome.
+	ListUnverified bool
+}
 
 // Diff compares one target's baseline and candidate normalized catalogs
 // and returns that target's complete model.NodeDiff plus every
@@ -34,14 +48,16 @@ func Diff(
 	before, after model.NormalizedCatalog,
 	retriever filecontent.ContentRetriever,
 	contentOptions filecontent.Options,
+	options Options,
 ) (model.NodeDiff, []model.Diagnostic) {
 	beforeResources := indexResources(before.Resources)
 	afterResources := indexResources(after.Resources)
 
 	// Pass 1: full graph diff, computed with no knowledge of exclusion
 	// or redaction configuration.
-	resourceChanges, diagnostics := diffResources(ctx, target.Certname, before.ContentContext, after.ContentContext,
-		beforeResources, afterResources, retriever, fidelity{before: before.StringifiedRich, after: after.StringifiedRich}, contentOptions)
+	resourceChanges, diagnostics, unverified := diffResources(ctx, target.Certname, before.ContentContext, after.ContentContext,
+		beforeResources, afterResources, retriever,
+		fidelity{before: before.StringifiedRich, after: after.StringifiedRich, sensitiveAbsent: options.SensitiveAbsentFromBaseline, listUnverified: options.ListUnverified}, contentOptions)
 	edgeChanges := diffEdges(before.Edges, after.Edges)
 
 	// Fingerprints digest the unredacted evidence and must therefore be
@@ -85,6 +101,7 @@ func Diff(
 		EdgeChanges:   edgeChanges,
 		Exclusions:    exclusions,
 		HasDifference: len(resourceChanges) > 0 || len(edgeChanges) > 0,
+		Unverified:    withoutExcluded(unverified, target.Exclude),
 	}
 
 	// Pass 3: redaction, strictly after HasDifference is already set.

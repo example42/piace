@@ -83,6 +83,10 @@
 // unchanged. Errors, non-source warnings, and incompatible verified digest
 // algorithms remain diagnostics. Capture uses the default diagnostic policy.
 //
+// SuppressHistoricalContentWarnings is independent and keys on the cause, not
+// on the resource's parameters: it omits only the "historical catalog has no
+// retained content digest" warning, for files with or without a source.
+//
 // Wire provenance: compiler/testdata/static-catalog.json is reduced from
 // Puppet's published static catalog example, not a live capture. Source-array
 // behavior follows lib/puppet/type/file/source.rb. Existing repository notes

@@ -3,6 +3,7 @@ package diff
 import (
 	"reflect"
 
+	"github.com/example42/piace/internal/config"
 	"github.com/example42/piace/internal/model"
 )
 
@@ -19,6 +20,48 @@ import (
 // fidelity of the two.
 type fidelity struct {
 	before, after bool
+	// sensitiveAbsent is the run's policy for a sensitive parameter the
+	// baseline lacks; see sensitiveAbsentFromBaseline.
+	sensitiveAbsent config.AbsentFromBaselinePolicy
+	// listUnverified asks for what the suppression options hid to be
+	// recorded; see unverifiedNotes.
+	listUnverified bool
+}
+
+// sensitiveAbsentFromBaseline reports whether a parameter's difference is
+// only that a PuppetDB baseline cannot hold it: the baseline is PuppetDB's,
+// the compiled candidate has the parameter and marks it sensitive, and the
+// baseline has no such parameter. Puppet's terminus deletes sensitive
+// parameters before storing a catalog, so that absence is not evidence of
+// a change. It is also what a genuinely new sensitive parameter looks like,
+// which is why acting on this is opt-in.
+//
+// Anything else stays a difference: a sensitive parameter the baseline does
+// hold (including one that was plain before and is sensitive now), a
+// parameter removed in the candidate, and any baseline that is not
+// PuppetDB's.
+func (f fidelity) sensitiveAbsentFromBaseline(before, after model.Resource, name string) bool {
+	if !f.before || f.after {
+		return false
+	}
+	if _, held := before.Parameters[name]; held {
+		return false
+	}
+	value, present := after.Parameters[name]
+	return present && (parameterSensitive(after, name) || model.ContainsSensitive(value))
+}
+
+// sensitiveAbsentDiagnostic records that a parameter was not reported as a
+// difference because the PuppetDB baseline cannot hold it. It names the
+// resource and parameter and never a value.
+func sensitiveAbsentDiagnostic(certname string, identity model.ResourceIdentity, parameter string) model.Diagnostic {
+	return model.Diagnostic{
+		Severity:  model.SeverityWarning,
+		Operation: model.OperationNormalize,
+		Certname:  certname,
+		Message: identity.String() + " " + parameter + ": marked sensitive by the candidate and absent from the PuppetDB baseline, " +
+			"which never stores sensitive parameters; whether it changed cannot be verified, so it is not reported as a difference",
+	}
 }
 
 // equal reports whether two values that are not identical are the same

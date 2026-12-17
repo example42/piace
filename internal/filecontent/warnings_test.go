@@ -57,6 +57,81 @@ func TestSuppressSourceContentWarningsPreservesEvidence(t *testing.T) {
 	}
 }
 
+func TestSuppressHistoricalContentWarnings(t *testing.T) {
+	source := map[string]any{"source": "puppet:///modules/app/config"}
+	noBytes := map[string]any{"ensure": "file", "owner": "root"}
+	for _, tc := range []struct {
+		name           string
+		before, after  map[string]any
+		retrievalError error
+		wantSeverity   model.DiagnosticSeverity
+		suppress       bool
+	}{
+		{"historical without source", noBytes, map[string]any{"content": "bytes"}, nil, model.SeverityWarning, true},
+		{"historical with source", source, source, nil, model.SeverityWarning, true},
+		{"historical against failing candidate retrieval", source, source, errors.New("retrieval failed"), model.SeverityError, false},
+		{"directory", map[string]any{"ensure": "directory"}, map[string]any{"ensure": "directory"}, nil, model.SeverityWarning, false},
+		{"different algorithms", map[string]any{"checksum": "md5", "checksum_value": strings.Repeat("a", 32)}, map[string]any{"content": "bytes"}, nil, model.SeverityWarning, false},
+		{"invalid checksum", map[string]any{"checksum_value": "invalid"}, map[string]any{"content": "bytes"}, nil, model.SeverityError, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := evidenceSide("production", true, tc.before)
+			after := evidenceSide("candidate", false, tc.after)
+			r := &recordingRetriever{get: func(string, RetrievalContext) (DigestEvidence, error) {
+				return DigestEvidence{Algorithm: "sha256", Digest: hashLocalContent("bytes")}, tc.retrievalError
+			}}
+			evidence, diagnostic := ResolveFileContentEvidence(context.Background(), "node", before.Resource.Identity, before, after, r, Options{})
+			if diagnostic == nil || diagnostic.Severity != tc.wantSeverity {
+				t.Fatalf("default diagnostic = %+v", diagnostic)
+			}
+			quietEvidence, quietDiagnostic := ResolveFileContentEvidence(context.Background(), "node", before.Resource.Identity, before, after, r, Options{SuppressHistoricalContentWarnings: true})
+			if !reflect.DeepEqual(evidence, quietEvidence) {
+				t.Fatalf("suppression changed evidence: %+v / %+v", evidence, quietEvidence)
+			}
+			if tc.suppress {
+				if quietDiagnostic != nil {
+					t.Errorf("warning not suppressed: %+v", quietDiagnostic)
+				}
+			} else if !reflect.DeepEqual(diagnostic, quietDiagnostic) {
+				t.Errorf("unrelated diagnostic changed: %+v / %+v", diagnostic, quietDiagnostic)
+			}
+		})
+	}
+}
+
+func TestSuppressHistoricalMembershipWarnings(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		historical bool
+		params     map[string]any
+		suppress   bool
+	}{
+		{"removed without source", true, map[string]any{"ensure": "file"}, true},
+		{"removed with source", true, map[string]any{"source": "puppet:///modules/app/file"}, true},
+		{"added directory", false, map[string]any{"ensure": "directory"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kind := model.ChangeResourceAdded
+			if tc.historical {
+				kind = model.ChangeResourceRemoved
+			}
+			side := evidenceSide("production", tc.historical, tc.params)
+			evidence, diagnostic := ResolveMembershipEvidence(context.Background(), "node", kind, side, nil, Options{})
+			quietEvidence, quietDiagnostic := ResolveMembershipEvidence(context.Background(), "node", kind, side, nil, Options{SuppressHistoricalContentWarnings: true})
+			if diagnostic == nil || !reflect.DeepEqual(evidence, quietEvidence) {
+				t.Fatalf("missing default warning or changed evidence: %+v / %+v", evidence, quietEvidence)
+			}
+			if tc.suppress {
+				if quietDiagnostic != nil {
+					t.Errorf("warning not suppressed: %+v", quietDiagnostic)
+				}
+			} else if !reflect.DeepEqual(diagnostic, quietDiagnostic) {
+				t.Errorf("unrelated diagnostic changed: %+v / %+v", diagnostic, quietDiagnostic)
+			}
+		})
+	}
+}
+
 func TestSuppressSourceMembershipWarningsPreservesEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -82,6 +157,34 @@ func TestSuppressSourceMembershipWarningsPreservesEvidence(t *testing.T) {
 				}
 			} else if !reflect.DeepEqual(diagnostic, quietDiagnostic) {
 				t.Errorf("unrelated diagnostic changed: %+v / %+v", diagnostic, quietDiagnostic)
+			}
+		})
+	}
+}
+
+func TestOnSuppressedReportsWhyAWarningWasOmitted(t *testing.T) {
+	source := map[string]any{"source": "puppet:///modules/app/config"}
+	for _, tc := range []struct {
+		name          string
+		opts          Options
+		before, after map[string]any
+		want          []model.UnverifiedReason
+	}{
+		{"source option", Options{SuppressSourceContentWarnings: true}, source, source, []model.UnverifiedReason{model.UnverifiedSourceContent}},
+		{"historical option, no source", Options{SuppressHistoricalContentWarnings: true}, map[string]any{"ensure": "file"}, map[string]any{"content": "bytes"}, []model.UnverifiedReason{model.UnverifiedHistoricalContent}},
+		{"both options attribute to source", Options{SuppressSourceContentWarnings: true, SuppressHistoricalContentWarnings: true}, source, source, []model.UnverifiedReason{model.UnverifiedSourceContent}},
+		{"nothing suppressed", Options{}, source, source, nil},
+		{"an error is never suppressed", Options{SuppressSourceContentWarnings: true, SuppressHistoricalContentWarnings: true}, map[string]any{"checksum_value": "invalid"}, source, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []model.UnverifiedReason
+			tc.opts.OnSuppressed = func(r model.UnverifiedReason) { got = append(got, r) }
+			before, after := evidenceSide("production", true, tc.before), evidenceSide("candidate", false, tc.after)
+			ResolveFileContentEvidence(context.Background(), "node", before.Resource.Identity, before, after, &recordingRetriever{get: func(string, RetrievalContext) (DigestEvidence, error) {
+				return DigestEvidence{Algorithm: "sha256", Digest: hashLocalContent("bytes")}, nil
+			}}, tc.opts)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("reasons = %v, want %v", got, tc.want)
 			}
 		})
 	}
