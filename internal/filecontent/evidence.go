@@ -190,6 +190,11 @@ func ResolveFileContentEvidence(ctx context.Context, certname string, identity m
 		if err == nil {
 			continue
 		}
+		// A suppressed baseline warning must not displace a visible
+		// candidate warning of the same severity.
+		if cause != nil && opts.suppressHistoricalWarning(err) {
+			continue
+		}
 		r, sev := classifyEvidenceError(err)
 		if reason == "" || sev == model.SeverityError || severity != model.SeverityError {
 			reason, severity, cause = r, sev, err

@@ -116,6 +116,23 @@ func TestValidate_RejectsInconsistentDocuments(t *testing.T) {
 			mutate: func(r *model.Result) { r.Targets[1].NodeDiff.HasDifference = true },
 			want:   "has_difference",
 		},
+		"a clean target carrying an error": {
+			mutate: func(r *model.Result) {
+				r.Targets[1].Diagnostics = []model.Diagnostic{{Severity: model.SeverityError, Operation: model.OperationVerifyContent}}
+			},
+			want: "inconsistent target outcome",
+		},
+		"a group pointing to another parameter": {
+			mutate: func(r *model.Result) { r.Aggregate.Groups[0].Key.Parameter = "enable" },
+			want:   "does not match",
+		},
+		"a duplicate change reference": {
+			mutate: func(r *model.Result) {
+				g := &r.Aggregate.Groups[0]
+				g.NodeChangeRefs = append(g.NodeChangeRefs, g.NodeChangeRefs[0])
+			},
+			want: "duplicate change reference",
+		},
 		"a failure outcome nothing recorded": {
 			mutate: func(r *model.Result) {
 				r.Targets[1] = model.TargetResult{Certname: "web-02.example.test", Outcome: exitcode.OutcomeOperationalError}
@@ -202,6 +219,13 @@ func TestValidate_RejectsUndisclosableEvidence(t *testing.T) {
 			mutate: func(r *model.Result) { r.Targets[0].NodeDiff.ResourceChanges[0].After = sensitive },
 			want:   "Sensitive wrapper",
 		},
+		"a group revealing a redacted field": {
+			mutate: func(r *model.Result) {
+				r.Targets[0].NodeDiff.ResourceChanges[0].After = []any{map[string]any{"key": model.RedactedValue}}
+				r.Aggregate.Groups[0].After = []any{map[string]any{"key": "private"}}
+			},
+			want: "projection",
+		},
 		"a forged wrapper nested in a group projection": {
 			mutate: func(r *model.Result) {
 				r.Aggregate.Groups[0].After = map[string]any{"outer": []any{sensitive}}
@@ -257,6 +281,15 @@ func TestValidate_RejectsUndisclosableEvidence(t *testing.T) {
 // TestValidate_AcceptsRedactionMarkers is the counterpart: a redacted
 // entry is present and marked, not absent, and must stay readable.
 func TestValidate_AcceptsRedactionMarkers(t *testing.T) {
+	r := validResult()
+	r.Targets[0].NodeDiff.ResourceChanges[0].After = []any{map[string]any{"key": "visible"}}
+	r.Aggregate.Groups[0].After = []any{map[string]any{"key": model.RedactedValue}}
+	if err := Validate(r); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidate_AcceptsFileRedactionMarkers(t *testing.T) {
 	r := validResult()
 	r.Targets[0].NodeDiff.ResourceChanges[0].Identity = model.ResourceIdentity{Type: "File", Title: "/etc/app.conf"}
 	r.Targets[0].NodeDiff.ResourceChanges[0].Parameter = "content"

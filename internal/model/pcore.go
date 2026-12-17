@@ -1,6 +1,9 @@
 package model
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 // A catalog PIACE reads is in one of two fidelities, and which one it is
 // decides how two of them can be compared.
@@ -57,8 +60,14 @@ func ProjectStringifiedRich(v Value) (Value, string) {
 			return s, ""
 		}
 		out := make(map[string]Value, len(v))
-		for k, child := range v {
-			projected, unmeasured := ProjectStringifiedRich(child)
+		// The first unmeasured type is printed in the diagnostic.
+		keys := make([]string, 0, len(v))
+		for k := range v {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			projected, unmeasured := ProjectStringifiedRich(v[k])
 			if unmeasured != "" {
 				return nil, unmeasured
 			}

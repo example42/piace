@@ -104,3 +104,15 @@ func TestContainsRichData(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectStringifiedRichStableDiagnostic(t *testing.T) {
+	in := map[string]Value{
+		"first":  map[string]Value{"__ptype": "Timestamp"},
+		"second": map[string]Value{"__ptype": "Binary"},
+	}
+	for i := 0; i < 100; i++ {
+		if _, name := ProjectStringifiedRich(in); name != "Timestamp" {
+			t.Fatalf("first unmeasured type in key order = %q, want Timestamp", name)
+		}
+	}
+}

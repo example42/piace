@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-17
+
 ### Added
 
 - `file_content.suppress_historical_warnings: true` in the targets file
@@ -25,9 +27,19 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `notices.list_unverified: true` in the targets file adds one run-level
   notice, in text, HTML, JUnit and JSON (`unverified`), listing the resource
   parameters PIACE could not verify and whose warnings a suppression option hid:
-  one line per resource and parameter with the reason and how many nodes it was
-  seen on, never a value. It is a notice, not a warning, and never changes an
-  outcome or an exit code. Defaults to false; with it off, reports are unchanged.
+  one node count per resource, parameter and reason. The notice carries no
+  values and never changes an outcome or exit code. Defaults to false.
+
+### Fixed
+
+- CI builds release binaries with stable Go to pick up standard library
+  security fixes. Go 1.22 remains the minimum version for source builds.
+- Comparison reports and captures reject destinations that would overwrite
+  TLS inputs. `explain` protects the change context, token and policy notes
+  files and checks JUnit configuration before contacting inference.
+- `explain` rejects stored reports with contradictory target outcomes or
+  aggregate values that reveal data redacted on a referenced node.
+- Diagnostics for multiple unmeasured Pcore types in a hash now follow key order.
 
 ### Documented
 
@@ -515,6 +527,7 @@ than what changed.
 The last two are recorded as skipped tests carrying their confirmation
 procedures in `cmd/piace/acceptance_assumptions_test.go`.
 
+[0.8.0]: https://github.com/example42/piace/releases/tag/v0.8.0
 [0.7.0]: https://github.com/example42/piace/releases/tag/v0.7.0
 [0.6.0]: https://github.com/example42/piace/releases/tag/v0.6.0
 [0.5.0]: https://github.com/example42/piace/releases/tag/v0.5.0

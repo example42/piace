@@ -101,7 +101,8 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          # go.mod sets the compatibility floor. Ship current standard library fixes.
+          go-version: 'stable'
           cache-dependency-path: go.sum
 
       # A tag builds the version it names; anything else builds a
