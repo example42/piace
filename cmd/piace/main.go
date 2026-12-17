@@ -302,8 +302,20 @@ func runCompare(args []string, stdout, stderr *os.File) exitcode.Code {
 	return exitcode.Code(result.ExitCode)
 }
 
-// comparisonInputs lists the files a comparison reads: its two
-// configuration files and, for every file-backed target, the snapshots
+func serviceInputs(targets, services string, endpoints resolve.Services) []artifact.File {
+	return []artifact.File{
+		{Role: "--targets", Path: targets},
+		{Role: "--services", Path: services},
+		{Role: "compiler CA bundle", Path: endpoints.Compiler.CABundle},
+		{Role: "compiler certificate", Path: endpoints.Compiler.ClientCert},
+		{Role: "compiler private key", Path: endpoints.Compiler.PrivateKey},
+		{Role: "PuppetDB CA bundle", Path: endpoints.PuppetDB.CABundle},
+		{Role: "PuppetDB certificate", Path: endpoints.PuppetDB.ClientCert},
+		{Role: "PuppetDB private key", Path: endpoints.PuppetDB.PrivateKey},
+	}
+}
+
+// comparisonInputs lists configuration, TLS inputs and the snapshots
 // it loads. The snapshots are the ones that matter here: a report
 // written over the baseline it was just compared against destroys the
 // input of every later run, and the operator finds out at the next
@@ -314,10 +326,7 @@ func runCompare(args []string, stdout, stderr *os.File) exitcode.Code {
 // output of another: a target's facts.file is what `capture facts`
 // writes and what a comparison reads.
 func comparisonInputs(f compareFlags, cfg resolve.Config) []artifact.File {
-	inputs := []artifact.File{
-		{Role: "--targets", Path: f.targets},
-		{Role: "--services", Path: f.services},
-	}
+	inputs := serviceInputs(f.targets, f.services, cfg.Services)
 	for _, target := range cfg.Targets {
 		if target.Facts.File != "" {
 			inputs = append(inputs, artifact.File{Role: "the factset snapshot of " + target.Certname, Path: target.Facts.File})
@@ -582,10 +591,7 @@ func runCaptureFacts(args []string, stdout, stderr *os.File) exitcode.Code {
 		return exitcode.OperationalError
 	}
 
-	if err := artifact.ValidateDestinations([]artifact.File{
-		{Role: "--targets", Path: f.targets},
-		{Role: "--services", Path: f.services},
-	}, captureDestinations(cfg.Targets, false)); err != nil {
+	if err := artifact.ValidateDestinations(serviceInputs(f.targets, f.services, cfg.Services), captureDestinations(cfg.Targets, false)); err != nil {
 		fmt.Fprintf(stderr, "piace capture facts: %s\n", err)
 		return exitcode.OperationalError
 	}
@@ -639,10 +645,7 @@ func runCaptureCatalog(args []string, stdout, stderr *os.File) exitcode.Code {
 	}
 	// A catalog capture reads each target's file-backed factset and writes
 	// its baseline snapshot, so the two cannot name one file.
-	captureInputs := []artifact.File{
-		{Role: "--targets", Path: f.targets},
-		{Role: "--services", Path: f.services},
-	}
+	captureInputs := serviceInputs(f.targets, f.services, cfg.Services)
 	for _, target := range cfg.Targets {
 		if target.Facts.File != "" {
 			captureInputs = append(captureInputs,
@@ -814,19 +817,6 @@ func runExplain(args []string, stdout, stderr *os.File) exitcode.Code {
 		return exitcode.OperationalError
 	}
 
-	if err := artifact.ValidateDestinations([]artifact.File{
-		{Role: "--json-in", Path: f.jsonIn},
-		{Role: "--services", Path: f.services},
-		{Role: "--targets", Path: f.targets},
-	}, []artifact.File{
-		{Role: "--ai-out", Path: f.aiOut},
-		{Role: "--html-out", Path: f.htmlOut},
-		{Role: "--junit-out", Path: f.junitOut},
-	}); err != nil {
-		fmt.Fprintf(stderr, "piace explain: %s\n", err)
-		return exitcode.OperationalError
-	}
-
 	raw, err := readResultDocument(f.jsonIn)
 	if err != nil {
 		fmt.Fprintf(stderr, "piace explain: %s\n", err)
@@ -858,6 +848,30 @@ func runExplain(args []string, stdout, stderr *os.File) exitcode.Code {
 		fmt.Fprintf(stderr, "piace explain: %s\n", err)
 		return exitcode.OperationalError
 	}
+	if err := artifact.ValidateDestinations([]artifact.File{
+		{Role: "--json-in", Path: f.jsonIn},
+		{Role: "--change", Path: f.change},
+		{Role: "--services", Path: f.services},
+		{Role: "--targets", Path: f.targets},
+		{Role: "token_file", Path: in.TokenFile},
+		{Role: "policy_notes_file", Path: in.PolicyNotesFile},
+	}, []artifact.File{
+		{Role: "--ai-out", Path: f.aiOut},
+		{Role: "--html-out", Path: f.htmlOut},
+		{Role: "--junit-out", Path: f.junitOut},
+	}); err != nil {
+		fmt.Fprintf(stderr, "piace explain: %s\n", err)
+		return exitcode.OperationalError
+	}
+
+	var junit config.JUnitConfig
+	if f.targets != "" {
+		if junit, err = resolve.LoadJUnitConfig(f.targets); err != nil {
+			fmt.Fprintf(stderr, "piace explain: %s\n", err)
+			return exitcode.OperationalError
+		}
+	}
+
 	changeContext, err := assess.LoadChangeContext(f.change)
 	if err != nil {
 		fmt.Fprintf(stderr, "piace explain: %s\n", err)
@@ -886,14 +900,6 @@ func runExplain(args []string, stdout, stderr *os.File) exitcode.Code {
 	// writes: an artifact that records why every group came back unknown
 	// and a report that does not would be two accounts of the same run.
 	assessment.Diagnostics = diagnostics
-
-	var junit config.JUnitConfig
-	if f.targets != "" {
-		if junit, err = resolve.LoadJUnitConfig(f.targets); err != nil {
-			fmt.Fprintf(stderr, "piace explain: %s\n", err)
-			return exitcode.OperationalError
-		}
-	}
 
 	if err := writeAssessment(f, result, assessment, junit); err != nil {
 		fmt.Fprintf(stderr, "piace explain: %s\n", err)

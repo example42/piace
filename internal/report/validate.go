@@ -34,8 +34,8 @@ import (
 //   - per change: a known kind, an identity or edge appropriate to that
 //     kind, and a parameter name only where one belongs;
 //   - per aggregate group: a well-formed key, references that point at
-//     changes that exist and are of the group's own kind, and a certname
-//     list that matches those references;
+//     matching changes, projections that respect each member's redactions,
+//     and a certname list that matches those references;
 //   - outcome consistency: the document's own outcome and exit code must
 //     be what its targets and diagnostics reduce to;
 //   - disclosure: no published value may carry a Sensitive wrapper or a
@@ -109,6 +109,11 @@ func (v *validation) target(where string, t model.TargetResult) {
 		v.baselineCapture(where+".baseline.capture", t.Baseline)
 	}
 
+	expected := t
+	expected.ClassifyOutcome()
+	if expected.Outcome != t.Outcome {
+		v.addf("%s: inconsistent target outcome %q, expected %q", where, t.Outcome, expected.Outcome)
+	}
 	switch t.Outcome {
 	case exitcode.OutcomeCompilationFailure, exitcode.OutcomeOperationalError:
 		// A failed target legitimately has no node diff. What it cannot
@@ -119,7 +124,9 @@ func (v *validation) target(where string, t model.TargetResult) {
 		if !hasErrorDiagnostic(t.Diagnostics) {
 			v.addf("%s: outcome %q with no error diagnostic recording it", where, t.Outcome)
 		}
-		return
+		if t.NodeDiff == nil {
+			return
+		}
 	}
 
 	if t.NodeDiff == nil {
@@ -283,9 +290,18 @@ func (v *validation) aggregate(r model.Result) {
 				g.FileContent.Redacted, "", "", "")
 		}
 
+		if edgeKind && (g.Before != nil || g.After != nil) {
+			v.addf("%s: edge group carries resource values", where)
+		}
 		referenced := make(map[string]bool, len(g.NodeChangeRefs))
+		seen := make(map[model.NodeChangeRef]bool, len(g.NodeChangeRefs))
 		for j, ref := range g.NodeChangeRefs {
 			at := fmt.Sprintf("%s.node_change_refs[%d]", where, j)
+			if seen[ref] {
+				v.addf("%s: duplicate change reference", at)
+				continue
+			}
+			seen[ref] = true
 			target, ok := byCertname[ref.Certname]
 			if !ok {
 				v.addf("%s: names target %q, which the document does not contain", at, ref.Certname)
@@ -303,6 +319,20 @@ func (v *validation) aggregate(r model.Result) {
 			}
 			if kind != g.Key.Kind {
 				v.addf("%s: refers to a %q change from a %q group", at, kind, g.Key.Kind)
+				continue
+			}
+			if edgeKind {
+				if g.Key.Edge != nil && *g.Key.Edge != target.NodeDiff.EdgeChanges[ref.Index].Edge {
+					v.addf("%s: edge does not match the referenced change", at)
+				}
+				continue
+			}
+			change := target.NodeDiff.ResourceChanges[ref.Index]
+			if g.Key.Identity != nil && (*g.Key.Identity != change.Identity || g.Key.Parameter != change.Parameter) {
+				v.addf("%s: resource or parameter does not match the referenced change", at)
+			}
+			if !validProjection(g.Before, change.Before) || !validProjection(g.After, change.After) {
+				v.addf("%s: aggregate projection contradicts the referenced change or its redactions", at)
 			}
 		}
 
@@ -310,13 +340,45 @@ func (v *validation) aggregate(r model.Result) {
 			if !referenced[certname] {
 				v.addf("%s: lists certname %q with no matching change reference", where, certname)
 			}
+			delete(referenced, certname)
 		}
 		for certname := range referenced {
-			if !contains(g.Certnames, certname) {
-				v.addf("%s: references target %q without listing its certname", where, certname)
-			}
+			v.addf("%s: references target %q without listing its certname", where, certname)
 		}
 	}
+}
+
+// An aggregate can mask any subtree when another member requires it.
+// Everything still visible must agree with every member.
+func validProjection(group, member any) bool {
+	if group == model.RedactedValue {
+		return true
+	}
+	switch g := group.(type) {
+	case map[string]any:
+		m, ok := member.(map[string]any)
+		if !ok || len(g) != len(m) {
+			return false
+		}
+		for k, value := range g {
+			if child, found := m[k]; !found || !validProjection(value, child) {
+				return false
+			}
+		}
+	case []any:
+		m, ok := member.([]any)
+		if !ok || len(g) != len(m) {
+			return false
+		}
+		for i, value := range g {
+			if !validProjection(value, m[i]) {
+				return false
+			}
+		}
+	default:
+		return group == member
+	}
+	return true
 }
 
 // referencedKind returns the kind of the change a reference points at,
@@ -498,15 +560,6 @@ func knownEvidenceSource(s model.FileContentEvidenceSource) bool {
 		model.FileContentEvidenceCompilerRetrieval, model.FileContentEvidenceStaticMetadata,
 		model.FileContentEvidenceCaptured, model.FileContentEvidenceMixed:
 		return true
-	}
-	return false
-}
-
-func contains(values []string, want string) bool {
-	for _, v := range values {
-		if v == want {
-			return true
-		}
 	}
 	return false
 }

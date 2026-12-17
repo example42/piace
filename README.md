@@ -198,9 +198,10 @@ notices:
 
 It lists every resource parameter that `file_content.suppress_source_warnings`,
 `file_content.suppress_historical_warnings` or `sensitive.absent_from_baseline:
-ignore` kept out of the report, once for the whole run and not per node: one line
-per resource and parameter (`content` for a File), the reason, and the number of
-nodes it was seen on. It never carries a value. Resources an `exclude` rule
+ignore` kept out of the report. Each line counts the nodes that share a resource,
+parameter (`content` for a File) and reason. If the same File lacks a historical
+digest on one node and has an unverifiable source on another, each reason has
+its own count. The list never carries a value. Resources an `exclude` rule
 covers are left out. A `warn` policy is not listed, since it already warns.
 
 It is a notice, not a warning: it appears under its own heading (text, HTML and

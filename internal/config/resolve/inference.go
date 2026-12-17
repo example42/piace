@@ -26,11 +26,13 @@ const (
 // or file the services file named; it is never logged, never rendered,
 // and never written to an artifact.
 type Inference struct {
-	URL       *url.URL
-	Token     string
-	Timeout   time.Duration
-	Assess    assess.Config
-	Authority string
+	TokenFile       string
+	PolicyNotesFile string
+	URL             *url.URL
+	Token           string
+	Timeout         time.Duration
+	Assess          assess.Config
+	Authority       string
 }
 
 // LoadInferenceFile decodes a services file and resolves only its
@@ -76,7 +78,9 @@ func ResolveInference(sf config.ServicesFile, dir string) (Inference, error) {
 		c.addf("services.inference.model: missing")
 	}
 
-	token := resolveInferenceToken(in, dir, &c)
+	in.TokenFile = resolveAgainst(dir, in.TokenFile)
+	in.PolicyNotesFile = resolveAgainst(dir, in.PolicyNotesFile)
+	token := resolveInferenceToken(in, &c)
 
 	timeout := DefaultInferenceTimeout
 	if in.Timeout != "" {
@@ -119,8 +123,7 @@ func ResolveInference(sf config.ServicesFile, dir string) (Inference, error) {
 
 	var notes string
 	if in.PolicyNotesFile != "" {
-		path := resolveAgainst(dir, in.PolicyNotesFile)
-		raw, err := readBoundedFile(path, limits.PolicyNotes)
+		raw, err := readBoundedFile(in.PolicyNotesFile, limits.PolicyNotes)
 		if err != nil {
 			c.addf("services.inference.policy_notes_file: %s", err)
 		} else {
@@ -132,10 +135,12 @@ func ResolveInference(sf config.ServicesFile, dir string) (Inference, error) {
 		return Inference{}, c.result()
 	}
 	return Inference{
-		URL:       u,
-		Token:     token,
-		Timeout:   timeout,
-		Authority: u.Host,
+		TokenFile:       in.TokenFile,
+		PolicyNotesFile: in.PolicyNotesFile,
+		URL:             u,
+		Token:           token,
+		Timeout:         timeout,
+		Authority:       u.Host,
 		Assess: assess.Config{
 			Model:            in.Model,
 			MaxTokens:        maxTokens,
@@ -154,11 +159,7 @@ func ResolveInference(sf config.ServicesFile, dir string) (Inference, error) {
 // configuration error rather than a precedence rule nobody remembers, and
 // naming neither is refused outright: PIACE never mints or discovers a
 // credential on its own.
-//
-// dir is the services file's directory, against which a relative
-// token_file resolves, the same rule policy_notes_file and the TLS paths
-// follow.
-func resolveInferenceToken(in config.InferenceSection, dir string, c *errorCollector) string {
+func resolveInferenceToken(in config.InferenceSection, c *errorCollector) string {
 	switch {
 	case in.TokenEnv != "" && in.TokenFile != "":
 		c.addf("services.inference: set token_env or token_file, not both")
@@ -170,7 +171,7 @@ func resolveInferenceToken(in config.InferenceSection, dir string, c *errorColle
 		}
 		return token
 	case in.TokenFile != "":
-		path := resolveAgainst(dir, in.TokenFile)
+		path := in.TokenFile
 		// A bearer token is a line, not a file: the same bound as a
 		// configuration file is already absurdly generous, and its point
 		// is that a path naming something else entirely fails here.
@@ -201,7 +202,7 @@ func boolOrDefault(p *bool, def bool) bool {
 // relative path resolves against the directory of the file that named it,
 // an absolute one is taken as written.
 func resolveAgainst(dir, path string) string {
-	if filepath.IsAbs(path) {
+	if path == "" || filepath.IsAbs(path) {
 		return path
 	}
 	return filepath.Join(dir, path)

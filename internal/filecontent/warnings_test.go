@@ -189,3 +189,17 @@ func TestOnSuppressedReportsWhyAWarningWasOmitted(t *testing.T) {
 		})
 	}
 }
+
+func TestHistoricalSuppressionKeepsCandidateWarning(t *testing.T) {
+	params := map[string]any{"source": "/local/file"}
+	before := evidenceSide("production", true, params)
+	after := evidenceSide("candidate", false, params)
+	r := &recordingRetriever{get: func(string, RetrievalContext) (DigestEvidence, error) {
+		return DigestEvidence{}, errUnsupportedSourceScheme
+	}}
+	opts := Options{SuppressHistoricalContentWarnings: true}
+	e, d := ResolveFileContentEvidence(context.Background(), "node", before.Resource.Identity, before, after, r, opts)
+	if e.State != model.FileContentIndeterminate || d == nil || d.Severity != model.SeverityWarning || !strings.Contains(d.Message, "authority-free") {
+		t.Fatalf("expected candidate source warning, got %+v / %+v", e, d)
+	}
+}
